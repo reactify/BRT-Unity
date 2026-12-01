@@ -12,7 +12,9 @@ on:
 
 jobs:
   check:
-    name: Plugin binaries match native source
+    # Only the enforcing run carries the name that main requires, so a passing
+    # advisory run on a develop commit can't satisfy main's required check.
+    name: ${{ (github.base_ref || github.ref_name) == 'main' && 'Plugin binaries match native source' || 'Plugin binaries match native source (advisory)' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
