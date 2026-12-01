@@ -223,12 +223,24 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
         "-Wl,-z,max-page-size=16384"
     )
 
-    add_custom_command(TARGET AudioPluginBRTUnity POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${PLUGIN_OUTPUT_DIR}
-        COMMAND ${CMAKE_COMMAND} -E copy
-            $<TARGET_FILE:AudioPluginBRTUnity>
-            ${PLUGIN_OUTPUT_DIR}
-    )
+    # The NDK compiles with -g in every configuration, so ship a stripped copy
+    # of release builds (~20x smaller). The unstripped library stays in the
+    # build directory for symbolicating crashes.
+    if(CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
+        add_custom_command(TARGET AudioPluginBRTUnity POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${PLUGIN_OUTPUT_DIR}
+            COMMAND ${CMAKE_STRIP} --strip-unneeded
+                $<TARGET_FILE:AudioPluginBRTUnity>
+                -o ${PLUGIN_OUTPUT_DIR}/$<TARGET_FILE_NAME:AudioPluginBRTUnity>
+        )
+    else()
+        add_custom_command(TARGET AudioPluginBRTUnity POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${PLUGIN_OUTPUT_DIR}
+            COMMAND ${CMAKE_COMMAND} -E copy
+                $<TARGET_FILE:AudioPluginBRTUnity>
+                ${PLUGIN_OUTPUT_DIR}
+        )
+    endif()
 
 endif()
 

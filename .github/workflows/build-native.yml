@@ -145,11 +145,21 @@ jobs:
             echo "LOAD align $align"
             if (( align < 0x4000 )); then echo "::error::LOAD segment not 16 KB aligned"; exit 1; fi
           done
+          if "$BIN/llvm-readelf" -S "$SO" | grep -q '\.debug_'; then
+            echo "::error::Packaged .so still contains debug info"; exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: AudioPluginBRTUnity-android-arm64-v8a
           path: brt-unity-package/Runtime/Plugins/Android/arm64-v8a/libAudioPluginBRTUnity.so
+          if-no-files-found: error
+
+      # Unstripped library for symbolicating crashes; the release attaches it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioPluginBRTUnity-android-arm64-v8a-symbols
+          path: native/build-ci/libAudioPluginBRTUnity.so
           if-no-files-found: error
 
   ios:
