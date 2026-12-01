@@ -501,7 +501,7 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
                 
                 for (int wallIndex = 0; wallIndex < ENVIRONMENT_MODEL_SHOEBOX_WALL_COUNT; ++wallIndex)
                 {
-                    std::vector<float> absorptionBands;
+                    std::vector<double> absorptionBands; // BRT takes double precision since 3.0.10
                     absorptionBands.reserve (ENVIRONMENT_MODEL_WALL_ABSORPTION_BAND_COUNT);
                     
                     std::string wallLog = "  wall " + std::to_string (wallIndex) + " bands=";

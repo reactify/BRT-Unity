@@ -1,6 +1,7 @@
 
 #include <string>
 #include "Logging.h"
+#include "SofaReaderAccess.h"
 
 #ifndef _APP_UTILS_HPP_
 #define _APP_UTILS_HPP_
@@ -10,23 +11,61 @@
 class AppUtils
 {
 public:
-    static bool LoadHRTFSofaFile(const std::string & _filePath, std::shared_ptr<BRTServices::CSphericalInterpolatedFIRTable> hrtf) {
-                
-        BRTReaders::CSOFAReader sofaReader;
-        Common::CGlobalParameters globalParameters;
+    /**
+     * Reads FIR data (HRTF, BRIR or directivity) from a SOFA file the way CSOFAReader's public
+     * Read*FromSofa methods do, calling BRT's private reading methods on the opened file (see
+     * SofaReaderAccess.h). This lets us accept directivity files that use the convention's old name.
+     */
+    static bool ReadFIRSofaFile(const std::string& _filePath, const std::string& kind
+        , std::shared_ptr<BRTServices::CServicesBase> data, BRTServices::TServiceType serviceType
+        , int spatialResolution, BRTServices::TEXTRAPOLATION_METHOD extrapolationMethod
+        , float fadeInBegin = 0.0f, float riseTime = 0.0f, float fadeOutCutoff = 0.0f, float fallTime = 0.0f) {
 
-        int sampleRateInSOFAFile = sofaReader.GetSampleRateFromSofa(_filePath);
-        if (sampleRateInSOFAFile == -1) {
-            BRT_Log (2, "No sample rate in HRTF SOFA file");
+        BRTReaders::CLibMySOFALoader loader(_filePath);
+        if (const int error = loader.getError()) {
+            BRT_Log (2, "Error reading " + kind + " SOFA file: " + loader.GetErrorName(error));
             return false;
         }
-        if (globalParameters.GetSampleRate() != sampleRateInSOFAFile)
-        {
-            BRT_Log (2, "The sample rate in HRTF SOFA file doesn't match the configuration.");
+
+        const std::string dataType = loader.GetDataType();
+        if (dataType != "FIR" && dataType != "FIR-E") {
+            BRT_Log (2, "The " + kind + " SOFA file contains " + dataType + " data, not FIR data");
             return false;
         }
+        const bool isDirectivity = serviceType == BRTServices::TServiceType::directivity_database_interpolated
+                                || serviceType == BRTServices::TServiceType::directivity_database;
+        // BRT 3.0.6 renamed SourceDirectivityFIR to SourceDirectivityIR, following the SOFA committee,
+        // and only accepts the new name. The data is the same, so files using the old name (such as
+        // the bundled directivity) are accepted too.
+        const std::string convention = loader.GetSofaConvention();
+        if (isDirectivity && convention != "SourceDirectivityIR" && convention != "SourceDirectivityFIR") {
+            BRT_Log (2, "The " + kind + " SOFA file uses the " + convention + " convention, not SourceDirectivityIR");
+            return false;
+        }
+
+        if (loader.GetSamplingRate() != Common::CGlobalParameters().GetSampleRate()) {
+            BRT_Log (2, "The sample rate in " + kind + " SOFA file doesn't match the configuration");
+            return false;
+        }
+
+        BRTReaders::CSOFAReader sofaReader;
+        data->SetServiceType(serviceType);
+        const bool result = isDirectivity
+            ? (sofaReader.*SofaReaderAccess::ReadFromSofaDirectivityDataType())(loader, _filePath, "", data
+                , spatialResolution, extrapolationMethod)
+            : (sofaReader.*SofaReaderAccess::ReadFromSofaFIRDataType())(loader, _filePath, "", data
+                , spatialResolution, extrapolationMethod, fadeInBegin, riseTime, fadeOutCutoff, fallTime);
+        if (!result)
+            BRT_Log (2, "Error reading " + kind + " data: " + sofaReader.GetLastError());
+        return result;
+    }
+
+    static bool LoadHRTFSofaFile(const std::string & _filePath, std::shared_ptr<BRTServices::CSphericalInterpolatedFIRTable> hrtf) {
+
         BRT_Log (0, "Loading HRTF SOFA File.....");
-        bool result = sofaReader.ReadHRTFFromSofa (_filePath, hrtf, HRTFRESAMPLINGSTEP, BRTServices::TEXTRAPOLATION_METHOD::nearest_point);
+        // As CSOFAReader::ReadHRTFFromSofa
+        bool result = ReadFIRSofaFile (_filePath, "HRTF", hrtf, BRTServices::TServiceType::hrir_database_interpolated
+            , HRTFRESAMPLINGSTEP, BRTServices::TEXTRAPOLATION_METHOD::nearest_point);
         if (result) {
             BRT_Log (0, "HRTF SOFA file loaded successfully.");
             return true;
@@ -41,21 +80,11 @@ public:
         , float _fadeWindowThreshold, float _fadeInWindowRiseTime
         , float _fadeOutWindowThreshold, float _fadeOutWindowRiseTime) {
 
-        BRTReaders::CSOFAReader sofaReader;
-        Common::CGlobalParameters globalParameters;
-
-        int sampleRateInSOFAFile = sofaReader.GetSampleRateFromSofa(_filePath);
-        if (sampleRateInSOFAFile == -1) {
-            BRT_Log (2, "No sample rate in BRIR SOFA file");
-            return false;
-        }
-        if (globalParameters.GetSampleRate() != sampleRateInSOFAFile)
-        {
-            BRT_Log (2, "The sample rate in BRIR SOFA file doesn't match the configuration.");
-            return false;
-        }
         BRT_Log (0, "Loading BRIR SOFA File.....");
-        bool result = sofaReader.ReadBRIRFromSofa(_filePath, brir, _fadeWindowThreshold, _fadeInWindowRiseTime, _fadeOutWindowThreshold, _fadeOutWindowRiseTime);
+        // As CSOFAReader::ReadBRIRFromSofa
+        bool result = ReadFIRSofaFile (_filePath, "BRIR", brir, BRTServices::TServiceType::brir_database
+            , 0, BRTServices::TEXTRAPOLATION_METHOD::none
+            , _fadeWindowThreshold, _fadeInWindowRiseTime, _fadeOutWindowThreshold, _fadeOutWindowRiseTime);
         if (result) {
             BRT_Log (0, "BRIR SOFA file loaded successfully.");
             return true;
@@ -96,22 +125,11 @@ public:
     
     static bool LoadDirectivityTFSofaFile(std::string _directivityFilePath, std::shared_ptr<BRTServices::CSphericalInterpolatedFIRTable> _directivityTF) {
             
-        BRTReaders::CSOFAReader sofaReader;
-        Common::CGlobalParameters globalParameters;
-
-        int sampleRateInSOFAFile = sofaReader.GetSampleRateFromSofa(_directivityFilePath);
-        if (sampleRateInSOFAFile == -1) {
-            BRT_Log (2, "No sample rate in DirectivityTF SOFA file");
-            return false;
-        }
-        if (globalParameters.GetSampleRate() != sampleRateInSOFAFile)
-        {
-            BRT_Log (2, "The sample rate in DirectivityTF SOFA file doesn't match the configuration");
-            return false;
-        }
-        
         BRT_Log (0, "Loading DirectivityTF SOFA File.....");
-        bool result = sofaReader.ReadDirectivityFromSofa(_directivityFilePath, _directivityTF, HRTFRESAMPLINGSTEP, BRTServices::TEXTRAPOLATION_METHOD::nearest_point);
+        // As CSOFAReader::ReadDirectivityFromSofa
+        bool result = ReadFIRSofaFile (_directivityFilePath, "DirectivityTF", _directivityTF
+            , BRTServices::TServiceType::directivity_database_interpolated
+            , HRTFRESAMPLINGSTEP, BRTServices::TEXTRAPOLATION_METHOD::nearest_point);
         if (result) {
             BRT_Log (0, "DirectivityTF SOFA file loaded successfully: ");
             return true;
