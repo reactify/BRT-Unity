@@ -1,0 +1,23 @@
+name: Check plugin binaries
+
+# The binaries in brt-unity-package must be the ones CI built (see
+# build-native.yml) from the current native/ source. Enforced on main, which is
+# what Package Manager users and new clones get. Elsewhere this only warns,
+# since develop may be ahead of its pending binaries PR.
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  check:
+    name: Plugin binaries match native source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check
+        run: >
+          bash .github/scripts/plugin-binaries.sh check
+          ${{ (github.base_ref || github.ref_name) != 'main' && '--warn' || '' }}

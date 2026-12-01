@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # download the Android symbols artifact of the build that made the binaries
 
 jobs:
   release:
@@ -52,6 +53,9 @@ jobs:
           fi
           exit $fail
 
+      - name: Check binaries were built by CI from this source
+        run: bash .github/scripts/plugin-binaries.sh check
+
       - name: Export version
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -77,6 +81,19 @@ jobs:
             "$PLUGINS/iOS/libAudioPluginBRTUnity.a" "$PLUGINS/iOS/libmysofa.a"
 
           ls -l "$DIST"
+
+      # Best effort: workflow artifacts expire (90 days by default).
+      - name: Attach Android debug symbols
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(awk '$1 == "run" { print $2 }' "$PLUGINS/.build-info")
+          if gh run download "$RUN" -n AudioPluginBRTUnity-android-arm64-v8a-symbols -D "$RUNNER_TEMP/symbols"; then
+            zip -qj "$DIST/libAudioPluginBRTUnity-$VERSION-android-arm64-v8a-symbols.zip" \
+              "$RUNNER_TEMP/symbols/libAudioPluginBRTUnity.so"
+          else
+            echo "::warning::Android symbols from build run $RUN are no longer available; releasing without them."
+          fi
 
       - name: Create GitHub Release
         env:

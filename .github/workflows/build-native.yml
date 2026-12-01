@@ -1,5 +1,10 @@
 name: Build native plugin
 
+# Builds and verifies the plugin for every platform. Pushes to develop (and
+# manual runs with open_pr) also open or update a PR on ci/binaries/<branch>
+# that commits the binaries, plus a .build-info record of the build, into
+# brt-unity-package. check-binaries.yml enforces that record on main.
+
 on:
   push:
     branches: [main, develop]
@@ -194,7 +199,10 @@ jobs:
 
   update-package:
     name: Open PR with updated binaries
-    if: github.event_name == 'workflow_dispatch' && inputs.open_pr
+    # Not on main: its binaries arrive already built via develop.
+    if: >
+      (github.event_name == 'workflow_dispatch' && inputs.open_pr) ||
+      (github.event_name == 'push' && github.ref_name == 'develop')
     needs: [macos, windows, android, ios]
     runs-on: ubuntu-latest
     permissions:
@@ -223,6 +231,9 @@ jobs:
 
           cp "$ART/AudioPluginBRTUnity-ios-arm64/libAudioPluginBRTUnity.a" "$PLUGINS/iOS/"
 
+          # Record this build so check-binaries.yml and release.yml can verify it.
+          bash .github/scripts/plugin-binaries.sh write "${{ github.run_id }}"
+
           git status --short
           # Only binaries should change; .meta files must stay untouched.
           if git status --porcelain | grep '\.meta$'; then
@@ -231,7 +242,7 @@ jobs:
 
       - uses: peter-evans/create-pull-request@v7
         with:
-          branch: ci/update-plugin-binaries
+          branch: ci/binaries/${{ github.ref_name }}
           base: ${{ github.ref_name }}
           add-paths: brt-unity-package/Runtime/Plugins
           commit-message: |
