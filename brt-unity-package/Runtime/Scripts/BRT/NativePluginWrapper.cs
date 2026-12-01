@@ -21,12 +21,21 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern bool BRTCreateListener(string listenerId);
         
+        /// <summary>
+        /// Removes a listener. Remove its sound sources, environment models and listener models first,
+        /// in that order: removing an object that still has something connected can crash. See
+        /// AudioPluginBRTUnity.h. BRTClearGraph is always safe.
+        /// </summary>
         [DllImport(DLL_NAME)]
         public static extern bool BRTRemoveListener(string listenerId);
 
         [DllImport(DLL_NAME)]
         public static extern bool BRTCreateListenerModel(int type, string modelName);
         
+        /// <summary>
+        /// Removes a listener model. Remove its sound sources and environment models first. If it's
+        /// connected to a listener, it stays connected until the listener is removed. See BRTRemoveListener.
+        /// </summary>
         [DllImport(DLL_NAME)]
         public static extern bool BRTRemoveListenerModel(string modelName);
 
@@ -36,6 +45,9 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern bool BRTCreateEnvironmentModel(int type, string modelName);
         
+        /// <summary>
+        /// Removes an environment model. Remove its sound sources first. See BRTRemoveListener.
+        /// </summary>
         [DllImport(DLL_NAME)]
         public static extern bool BRTRemoveEnvironmentModel(string modelName);
 

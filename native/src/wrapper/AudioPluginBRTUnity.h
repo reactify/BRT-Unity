@@ -17,6 +17,17 @@ void BRTSpatializerDestroy();
 UNITY_AUDIODSP_EXPORT_API
 bool BRTCreateListener (const char* listenerID);
 
+// Removing listeners and models
+//
+// BRT doesn't detach audio connections when an object is removed, so removing one that still has
+// something connected can crash on the next audio block. Remove in this order:
+//   1. sound sources (releasing a spatialized AudioSource removes its source)
+//   2. environment models
+//   3. listener models
+//   4. the listener
+// A listener model removed while connected to its listener stays connected until the listener is
+// removed. BRTClearGraph is always safe, as it recreates the BRT instance.
+
 UNITY_AUDIODSP_EXPORT_API
 bool BRTRemoveListener (const char* listenerID);
 
