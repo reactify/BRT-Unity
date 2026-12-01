@@ -41,7 +41,7 @@ jobs:
     name: macOS (universal)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -81,7 +81,7 @@ jobs:
             brt-unity-package/Runtime/Plugins/osx/AudioPluginBRTUnity.bundle \
             AudioPluginBRTUnity-macos.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AudioPluginBRTUnity-macos
           path: AudioPluginBRTUnity-macos.zip
@@ -91,7 +91,7 @@ jobs:
     name: Windows (x86_64)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -108,7 +108,7 @@ jobs:
         shell: bash
         run: test -f brt-unity-package/Runtime/Plugins/x86_64/AudioPluginBRTUnity.dll
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AudioPluginBRTUnity-windows-x86_64
           path: brt-unity-package/Runtime/Plugins/x86_64/AudioPluginBRTUnity.dll
@@ -118,7 +118,7 @@ jobs:
     name: Android (arm64-v8a)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -154,14 +154,14 @@ jobs:
             echo "::error::Packaged .so still contains debug info"; exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AudioPluginBRTUnity-android-arm64-v8a
           path: brt-unity-package/Runtime/Plugins/Android/arm64-v8a/libAudioPluginBRTUnity.so
           if-no-files-found: error
 
       # Unstripped library for symbolicating crashes; the release attaches it.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AudioPluginBRTUnity-android-arm64-v8a-symbols
           path: native/build-ci/libAudioPluginBRTUnity.so
@@ -171,7 +171,7 @@ jobs:
     name: iOS (arm64)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -191,7 +191,7 @@ jobs:
           lipo "$LIB" -verify_arch arm64
           nm "$LIB" 2>/dev/null | grep ' T _UnityGetAudioEffectDefinitions'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AudioPluginBRTUnity-ios-arm64
           path: brt-unity-package/Runtime/Plugins/iOS/libAudioPluginBRTUnity.a
@@ -209,9 +209,9 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/artifacts
 
@@ -240,7 +240,7 @@ jobs:
             echo "::error::.meta files changed"; exit 1
           fi
 
-      - uses: peter-evans/create-pull-request@v7
+      - uses: peter-evans/create-pull-request@v8
         with:
           branch: ci/binaries/${{ github.ref_name }}
           base: ${{ github.ref_name }}
