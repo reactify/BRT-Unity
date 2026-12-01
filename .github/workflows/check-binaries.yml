@@ -19,6 +19,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # llvm-nm and llvm-objdump read the exports of all four platforms' binaries.
+      - name: Install LLVM tools if missing
+        run: compgen -c llvm-nm | grep -q . || { sudo apt-get update -qq && sudo apt-get install -y -qq llvm > /dev/null; }
+
       - name: Check
         run: >
           bash .github/scripts/plugin-binaries.sh check
