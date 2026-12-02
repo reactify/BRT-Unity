@@ -1,5 +1,6 @@
 namespace BRT
 {
+    using System;
     using System.Collections.Generic;
     using UnityEngine;
 
@@ -7,9 +8,9 @@ namespace BRT
     {
         private static bool _listenerCreated;
 
-        private static BRTConfiguration _activeConfig;
+        private static bool _initialized;
 
-        private static int _dspBufferSize;
+        private static BRTConfiguration _activeConfig;
 
         // --------------------------------------------------------------------
         // Public API
@@ -17,8 +18,19 @@ namespace BRT
 
         public static BRTConfiguration ActiveConfig => _activeConfig;
 
+        /// <summary>
+        /// Raised after the BRT graph has been rebuilt from scratch, e.g. after the audio
+        /// output device or its sample rate changed. Per-source state (such as directivity)
+        /// must be applied again.
+        /// </summary>
+        public static event Action GraphRebuilt;
+
         public static void Initialize(BRTConfiguration config = null)
         {
+            // Both the runtime bootstrap and the editor play-mode hook call this; set up once.
+            if (config == null && _initialized)
+                return;
+
             if (!IsSpatializerActive())
             {
                 Logger.LogWarning("Spatializer not active, skipping initialization");
@@ -28,10 +40,16 @@ namespace BRT
             Logger.LogInfo("BRT.System.Initialize()");
 
             BRTResourceCatalog.Rebuild();
-            
+
+            // Rebuild the graph whenever Unity restarts audio output (device or sample rate change).
+            AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
+            AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
+
             // Otherwise load default
             config ??= Resources.Load<BRTConfiguration>("BRTDefault");
             SetConfig(config, reset: true);
+
+            _initialized = true;
         }
 
         public static void Shutdown()
@@ -39,6 +57,8 @@ namespace BRT
             Logger.LogInfo("BRT.System.Shutdown()");
 
             // NativePluginWrapper.BRTSpatializerDestroy();
+
+            AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
 
             ClearState();
         }
@@ -58,25 +78,49 @@ namespace BRT
             if (config == null)
                 return;
             
-            _activeConfig = Object.Instantiate(config);
+            _activeConfig = UnityEngine.Object.Instantiate(config);
             _activeConfig.name = config.name;
-
-            // If not running yet, stop here
-            // if (!_initialized)
-            //     return;
 
             if (reset)
             {
-                // NativePluginWrapper.BRTSpatializerResetIfNeeded(
-                //     AudioSettings.outputSampleRate,
-                //     _dspBufferSize
-                // );
-                //
-                NativePluginWrapper.BRTClearGraph();
-                _listenerCreated = false;
+                RebuildGraph();
+                return;
             }
 
             ApplyRuntimeConfig();
+        }
+
+        /// <summary>
+        /// Recreates the native BRT instance for the current audio output configuration and
+        /// builds the graph from the active configuration.
+        /// </summary>
+        private static void RebuildGraph()
+        {
+            // Create the native instance here rather than waiting for the mixer effects, so
+            // resources can be loaded before the scene's audio starts. The effects reuse the
+            // instance as long as their sample rate and buffer size match.
+            if (Application.isPlaying)
+            {
+                AudioSettings.GetDSPBufferSize(out int bufferLength, out _);
+                NativePluginWrapper.BRTSpatializerResetIfNeeded(AudioSettings.outputSampleRate, bufferLength);
+            }
+
+            NativePluginWrapper.BRTClearGraph();
+            _listenerCreated = false;
+
+            ApplyRuntimeConfig();
+
+            GraphRebuilt?.Invoke();
+        }
+
+        private static void OnAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            if (_activeConfig == null)
+                return;
+
+            Logger.LogInfo($"Audio configuration changed (device changed: {deviceWasChanged}, " +
+                           $"{AudioSettings.outputSampleRate} Hz); rebuilding BRT graph");
+            RebuildGraph();
         }
 
         // --------------------------------------------------------------------
@@ -242,6 +286,7 @@ namespace BRT
         private static void ClearState()
         {
             _listenerCreated = false;
+            _initialized = false;
         }
 
         private static bool IsSpatializerActive()

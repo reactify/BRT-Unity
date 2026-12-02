@@ -29,6 +29,16 @@ namespace BRT
             audioSource = GetComponent<AudioSource>();
         }
 
+        private void OnEnable()
+        {
+            BRTSystem.GraphRebuilt += OnGraphRebuilt;
+        }
+
+        private void OnDisable()
+        {
+            BRTSystem.GraphRebuilt -= OnGraphRebuilt;
+        }
+
         private void Start()
         {
             RefreshInstanceId();
@@ -60,6 +70,15 @@ namespace BRT
             }
 
             NativePluginWrapper.BRTLoadSourceDirectivityTF(InstanceId.ToString(), fullPath);
+        }
+
+        // The graph (including this source's directivity) is recreated when the audio
+        // configuration changes, and the spatializer instance may have a new ID.
+        private void OnGraphRebuilt()
+        {
+            if (audioSource == null) return;
+            RefreshInstanceId();
+            ApplyDirectivity();
         }
 
         private void ApplyDirectivity()
