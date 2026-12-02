@@ -15,8 +15,16 @@ MonoBehaviour:
   listenerModels:
   - modelID: Direct_Path
     listenerID: Listener_0
-    HRTFResourceIndex: 4
-    NFCResourceIndex: 5
+    HRTF:
+      file: 3DTI_HRTF_IRC1008_256s_48000Hz.sofa
+      alternatives: []
+    NFC:
+      file: NearFieldCompensation_ILD_1.5m_48Khz.sofa
+      alternatives:
+      - NearFieldCompensation_ILD_1.5m_44.1Khz.sofa
+      - NearFieldCompensation_ILD_1.5m_96Khz.sofa
+    HRTFResourceIndex: -1
+    NFCResourceIndex: -1
     parameters:
       type: 1
       enabled: 1
@@ -30,7 +38,10 @@ MonoBehaviour:
   listenerEnvironmentModels:
   - modelID: Reverb_Path
     listenerID: Listener_0
-    BRIRResourceIndex: 10
+    BRIR:
+      file: BRIR_Library_48000Hz.sofa
+      alternatives: []
+    BRIRResourceIndex: -1
     parameters:
       type: 3
       enabled: 1

@@ -4,6 +4,40 @@ namespace BRT
     using System.Collections.Generic;
     using UnityEngine;
 
+    /// <summary>How a resource is used at the current output sample rate (see BRTSystem.PlanResource).</summary>
+    public enum ResourceUse
+    {
+        /// <summary>No file selected.</summary>
+        NotSelected,
+        /// <summary>The selected file is recorded at the output rate and used as it is.</summary>
+        AsMeasured,
+        /// <summary>A listed alternative recorded at the output rate is used instead of the selected file.</summary>
+        Alternative,
+        /// <summary>The selected file is resampled to the output rate while loading.</summary>
+        Resampled,
+        /// <summary>Not used: an NFC filter at another rate, which can't be resampled. Near-field compensation is off.</summary>
+        Off,
+        /// <summary>The file is missing, unreadable or failed to load.</summary>
+        Failed
+    }
+
+    /// <summary>Which file a resource uses and how, with an explanation for logs and the Inspector.</summary>
+    public struct ResourceStatus
+    {
+        public BRTResourceType type;
+        /// <summary>The file selected in the configuration.</summary>
+        public string selectedFile;
+        /// <summary>The file that is (or would be) loaded: the selected file or an alternative. Null if none.</summary>
+        public string usedFile;
+        /// <summary>Sample rate of usedFile before any resampling, or -1 if unknown.</summary>
+        public int fileSampleRate;
+        public int outputSampleRate;
+        public ResourceUse use;
+        public string message;
+
+        public bool IsLoaded => use == ResourceUse.AsMeasured || use == ResourceUse.Alternative || use == ResourceUse.Resampled;
+    }
+
     public static class BRTSystem
     {
         private static bool _listenerCreated;
@@ -24,6 +58,16 @@ namespace BRT
         /// must be applied again.
         /// </summary>
         public static event Action GraphRebuilt;
+
+        /// <summary>Raised whenever a resource is loaded or fails to load, with how it's used.</summary>
+        public static event Action<ResourceStatus> ResourceStatusChanged;
+
+        /// <summary>
+        /// How the active configuration's HRTF, NFC filter or BRIR is used, as of the last time it was
+        /// loaded. Directivity is per source: see SpatializerSource.DirectivityStatus.
+        /// </summary>
+        public static ResourceStatus GetResourceStatus(BRTResourceType type) =>
+            _statuses.TryGetValue(type, out var status) ? status : new ResourceStatus { type = type, use = ResourceUse.NotSelected };
 
         public static void Initialize(BRTConfiguration config = null)
         {
@@ -81,6 +125,10 @@ namespace BRT
             _activeConfig = UnityEngine.Object.Instantiate(config);
             _activeConfig.name = config.name;
 
+            if (_activeConfig.MigrateLegacyResourceIndices())
+                Logger.LogWarning($"Configuration '{config.name}' stores resources by index (older format). " +
+                                  "Select it in the Inspector to convert it to file names, then save.");
+
             if (reset)
             {
                 RebuildGraph();
@@ -107,6 +155,7 @@ namespace BRT
 
             NativePluginWrapper.BRTClearGraph();
             _listenerCreated = false;
+            _statuses.Clear();
 
             ApplyRuntimeConfig();
 
@@ -154,11 +203,11 @@ namespace BRT
             }
 
             // Always safe to update these
-            SetHRTF(listenerModel.HRTFResourceIndex);
-            SetNFC(listenerModel.NFCResourceIndex);
-            SetBRIR(listenerEnvironmentModel.BRIRResourceIndex);
-            
-            NativePluginWrapper.BRTSetListenerModelParameters(listenerModel.modelID, ref listenerModel.parameters);
+            SetHRTF(listenerModel.HRTF);
+            SetNFC(listenerModel.NFC);
+            SetBRIR(listenerEnvironmentModel.BRIR);
+
+            ApplyListenerModelParameters();
             NativePluginWrapper.BRTSetListenerModelParameters(listenerEnvironmentModel.modelID, ref listenerEnvironmentModel.parameters);
             NativePluginWrapper.BRTSetEnvironmentModelParameters(environmentModel.modelID, ref environmentModel.parameters);
 
@@ -204,79 +253,229 @@ namespace BRT
         }
 
         // --------------------------------------------------------------------
-        // Resource setters
+        // Resources
         // --------------------------------------------------------------------
 
-        public static void SetHRTF(int index)
+        // Resources are SOFA files in Resources/Data (see BRTResourceCatalog). Each is loaded at the
+        // current output sample rate, as PlanResource decides.
+
+        private static readonly Dictionary<BRTResourceType, ResourceStatus> _statuses = new();
+
+        public static void SetHRTF(ResourceSelection selection)
         {
             var model = _activeConfig?.listenerModels?[0];
             if (model == null) return;
 
-            model.HRTFResourceIndex = index;
-
-            string file = BRTResourceCatalog.GetHRTF(index);
-            if (file == null) return;
-
-            string path = BRTResourceCatalog.HRTFResourceFolder + file;
-
-            if (!ResourceExtractor.ExtractToPersistentDataPath(path, path, out string fullPath))
-            {
-                Logger.LogError($"[HRTF] Failed to extract: {file}");
-                return;
-            }
-
-            if (!NativePluginWrapper.BRTSpatializerLoadHRTF(fullPath))
-            {
-                Logger.LogError("Failed to load HRTF");
-            }
+            model.HRTF = selection ?? new ResourceSelection();
+            LoadResource(BRTResourceType.HRTF, model.HRTF, NativePluginWrapper.BRTSpatializerLoadHRTF);
         }
 
-        public static void SetNFC(int index)
+        public static void SetNFC(ResourceSelection selection)
         {
             var model = _activeConfig?.listenerModels?[0];
             if (model == null) return;
 
-            model.NFCResourceIndex = index;
-            
-            string file = BRTResourceCatalog.GetNFC(index);
-            if (file == null) return;
-            
-            string path = BRTResourceCatalog.NFCFilterResourceFolder + file;
+            model.NFC = selection ?? new ResourceSelection();
+            LoadResource(BRTResourceType.NFC, model.NFC, NativePluginWrapper.BRTSpatializerLoadNearFieldCompensationFilter);
 
-            if (!ResourceExtractor.ExtractToPersistentDataPath(path, path, out string fullPath))
-            {
-                Logger.LogError($"[HRTF] Failed to extract: {file}");
-                return;
-            }
-
-            if (!NativePluginWrapper.BRTSpatializerLoadNearFieldCompensationFilter(fullPath))
-            {
-                Logger.LogError("Failed to load NFC filter");
-            }
+            // Near-field compensation is switched off while no usable filter is loaded.
+            ApplyListenerModelParameters();
         }
 
-        public static void SetBRIR(int index)
+        public static void SetBRIR(ResourceSelection selection)
         {
             var env = _activeConfig?.listenerEnvironmentModels?[0];
             if (env == null) return;
 
-            env.BRIRResourceIndex = index;
+            env.BRIR = selection ?? new ResourceSelection();
+            LoadResource(BRTResourceType.BRIR, env.BRIR, NativePluginWrapper.BRTSpatializerLoadBRIR);
+        }
 
-            string file = BRTResourceCatalog.GetBRIR(index);
-            if (file == null) return;
+        /// <summary>Selects a file with no alternatives.</summary>
+        public static void SetHRTF(string file) => SetHRTF(new ResourceSelection(file));
 
-            string path = BRTResourceCatalog.BRIRResourceFolder + file;
+        /// <summary>Selects a file with no alternatives.</summary>
+        public static void SetNFC(string file) => SetNFC(new ResourceSelection(file));
 
-            if (!ResourceExtractor.ExtractToPersistentDataPath(path, path, out string fullPath))
+        /// <summary>Selects a file with no alternatives.</summary>
+        public static void SetBRIR(string file) => SetBRIR(new ResourceSelection(file));
+
+        /// <summary>Selects a resource by its index in BRTResourceCatalog.HRTF.</summary>
+        public static void SetHRTF(int index) => SetHRTF(BRTResourceCatalog.GetHRTF(index));
+
+        /// <summary>Selects a resource by its index in BRTResourceCatalog.NFC.</summary>
+        public static void SetNFC(int index) => SetNFC(BRTResourceCatalog.GetNFC(index));
+
+        /// <summary>Selects a resource by its index in BRTResourceCatalog.BRIR.</summary>
+        public static void SetBRIR(int index) => SetBRIR(BRTResourceCatalog.GetBRIR(index));
+
+        private static void ApplyListenerModelParameters()
+        {
+            var model = _activeConfig?.listenerModels?[0];
+            if (model == null) return;
+
+            var parameters = model.parameters;
+            var nfc = GetResourceStatus(BRTResourceType.NFC);
+            if (parameters.nearFieldEffectEnabled && (nfc.use == ResourceUse.Off || nfc.use == ResourceUse.Failed))
+                parameters.nearFieldEffectEnabled = false;
+
+            NativePluginWrapper.BRTSetListenerModelParameters(model.modelID, ref parameters);
+        }
+
+        /// <summary>
+        /// Works out which file a resource uses at <paramref name="outputSampleRate"/>, without loading it:
+        /// <list type="bullet">
+        /// <item>the selected file, if it's recorded at that rate;</item>
+        /// <item>otherwise the first listed alternative that is;</item>
+        /// <item>otherwise the selected file, resampled. NFC filters can't be resampled, so they're Off instead.</item>
+        /// </list>
+        /// Sample rates are read from the files themselves.
+        /// </summary>
+        public static ResourceStatus PlanResource(BRTResourceType type, ResourceSelection selection, int outputSampleRate)
+        {
+            var status = new ResourceStatus
             {
-                Logger.LogError($"[BRIR] Failed to extract: {file}");
-                return;
+                type = type,
+                selectedFile = selection?.file,
+                fileSampleRate = -1,
+                outputSampleRate = outputSampleRate,
+            };
+
+            if (selection == null || selection.IsEmpty)
+            {
+                status.use = ResourceUse.NotSelected;
+                status.message = "No file selected.";
+                return status;
             }
 
-            if (!NativePluginWrapper.BRTSpatializerLoadBRIR(fullPath))
+            string file = selection.file;
+            if (!BRTResourceCatalog.Contains(type, file))
+                return Fail(ref status, $"'{file}' was not found in Resources/{BRTResourceCatalog.Folder(type)}.");
+
+            var info = GetResourceInfo(type, file);
+            if (!info.IsValid)
+                return Fail(ref status, $"Could not read '{file}'.");
+
+            bool expectFIR = type != BRTResourceType.NFC;
+            if ((info.isFIR != 0) != expectFIR)
+                return Fail(ref status, expectFIR
+                    ? $"'{file}' doesn't contain impulse responses."
+                    : $"'{file}' doesn't contain near-field compensation filters.");
+
+            status.usedFile = file;
+            status.fileSampleRate = info.sampleRate;
+
+            if (info.sampleRate == outputSampleRate)
             {
-                Logger.LogError("Failed to load BRIR");
+                status.use = ResourceUse.AsMeasured;
+                status.message = $"{file} is {Hz(info.sampleRate)} and is used as it is.";
+                return status;
             }
+
+            foreach (var alternative in selection.alternatives ?? new List<string>())
+            {
+                if (string.IsNullOrEmpty(alternative) || !BRTResourceCatalog.Contains(type, alternative))
+                    continue;
+
+                if (GetResourceInfo(type, alternative).sampleRate == outputSampleRate)
+                {
+                    status.use = ResourceUse.Alternative;
+                    status.usedFile = alternative;
+                    status.fileSampleRate = outputSampleRate;
+                    status.message = $"{file} is {Hz(info.sampleRate)}, so its alternative {alternative} ({Hz(outputSampleRate)}) is used.";
+                    return status;
+                }
+            }
+
+            if (type == BRTResourceType.NFC)
+            {
+                status.use = ResourceUse.Off;
+                status.usedFile = null;
+                status.message = $"{file} is {Hz(info.sampleRate)} but the output is {Hz(outputSampleRate)}. " +
+                                 "Near-field compensation filters can't be resampled, so near-field compensation is off. " +
+                                 $"List a filter made for {Hz(outputSampleRate)} as an alternative.";
+                return status;
+            }
+
+            status.use = ResourceUse.Resampled;
+            status.message = $"{file} is {Hz(info.sampleRate)} and is resampled to {Hz(outputSampleRate)}.";
+            return status;
+        }
+
+        /// <summary>Plans, extracts and loads a resource at the current output rate, and reports its status.</summary>
+        internal static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, Func<string, bool> load)
+        {
+            var status = PlanResource(type, selection, AudioSettings.outputSampleRate);
+
+            if (status.IsLoaded)
+            {
+                if (!TryExtract(type, status.usedFile, out string fullPath))
+                    Fail(ref status, $"Could not extract '{status.usedFile}'.");
+                else if (!load(fullPath))
+                    Fail(ref status, $"The plugin failed to load '{status.usedFile}'.");
+            }
+
+            switch (status.use)
+            {
+                case ResourceUse.NotSelected: break;
+                case ResourceUse.Off: Logger.LogWarning($"{type}: {status.message}"); break;
+                case ResourceUse.Failed: Logger.LogError($"{type}: {status.message}"); break;
+                default: Logger.LogInfo($"{type}: {status.message}"); break;
+            }
+
+            if (type != BRTResourceType.Directivity)
+                _statuses[type] = status;
+            ResourceStatusChanged?.Invoke(status);
+            return status;
+        }
+
+        /// <summary>Describes a bundled SOFA file's data. info.sampleRate is -1 if it can't be read.</summary>
+        public static SofaInfo GetResourceInfo(BRTResourceType type, string file)
+        {
+            if (!BRTResourceCatalog.Contains(type, file))
+                return new SofaInfo { sampleRate = -1 };
+
+            if (InfoCache.TryGetValue((type, file), out var info))
+                return info;
+
+            info = new SofaInfo { sampleRate = -1 };
+            if (TryExtract(type, file, out string fullPath))
+            {
+                try
+                {
+                    NativePluginWrapper.BRTGetSofaInfo(fullPath, out info);
+                }
+                catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
+                {
+                    // Native plugin missing, or older than the C# scripts: don't cache, it may appear later.
+                    return new SofaInfo { sampleRate = -1 };
+                }
+            }
+
+            InfoCache[(type, file)] = info;
+            return info;
+        }
+
+        private static readonly Dictionary<(BRTResourceType, string), SofaInfo> InfoCache = new();
+
+        private static ResourceStatus Fail(ref ResourceStatus status, string message)
+        {
+            status.use = ResourceUse.Failed;
+            status.message = message;
+            return status;
+        }
+
+        private static string Hz(int sampleRate) => $"{sampleRate} Hz";
+
+        private static bool TryExtract(BRTResourceType type, string file, out string fullPath)
+        {
+            string resourcePath = BRTResourceCatalog.ResourcePath(type, file);
+
+            if (ResourceExtractor.ExtractToPersistentDataPath(resourcePath, resourcePath, out fullPath))
+                return true;
+
+            Logger.LogError($"[{type}] Failed to extract: {resourcePath}");
+            return false;
         }
 
         // --------------------------------------------------------------------

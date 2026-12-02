@@ -31,5 +31,24 @@ namespace BRT
 #endif
             }
         }
+
+        /// <summary>
+        /// Converts resource indices from older configurations to file names.
+        /// Returns true if anything changed.
+        /// </summary>
+        public bool MigrateLegacyResourceIndices()
+        {
+            bool changed = false;
+
+            if (listenerModels != null)
+                foreach (var model in listenerModels)
+                    changed |= model != null && model.MigrateLegacyResourceIndices();
+
+            if (listenerEnvironmentModels != null)
+                foreach (var model in listenerEnvironmentModels)
+                    changed |= model != null && model.MigrateLegacyResourceIndices();
+
+            return changed;
+        }
     }
 }

@@ -35,6 +35,20 @@ After adding the package to a Unity project, the sample can be imported from Pac
 
 The imported sample can then be opened from the project’s `Assets/Samples` directory.
 
+## Sample rates
+
+Unity processes audio at the output device's sample rate, so BRT runs at whatever rate the player's device uses. If the output device or its sample rate changes, the graph is rebuilt and its resources are loaded again.
+
+In a configuration, each resource (HRTF, near-field compensation filter, BRIR) is a selected SOFA file plus optional alternatives: the same data recorded at other sample rates. Sample rates are read from the files themselves. When a resource is loaded:
+
+- If the selected file is recorded at the output sample rate, it's used as it is.
+- Otherwise, if one of its alternatives is recorded at the output rate, that alternative is used.
+- Otherwise HRTFs, BRIRs and directivities are resampled to the output rate while loading. Near-field compensation filters can't be resampled, so near-field compensation is switched off and a warning is logged.
+
+List as alternatives only files that really are the same data. The configuration Inspector compares each alternative with the selected file and warns if, for example, it's louder or has different measurements. It also shows how each resource will be used at the current output rate. At runtime, `BRTSystem.GetResourceStatus` and the `BRTSystem.ResourceStatusChanged` event report which file was loaded and how.
+
+The bundled configurations list alternatives only for the near-field compensation filter, so their HRTF and BRIR are always the selected 48 kHz recordings. The bundled 96 kHz BRIRs, for example, are about 6 dB louder than their 48 kHz versions.
+
 ## Building from source
 
 The repository contains both the Unity package and the native plugin source.

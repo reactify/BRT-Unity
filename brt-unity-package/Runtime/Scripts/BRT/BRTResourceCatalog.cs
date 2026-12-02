@@ -1,20 +1,42 @@
-using UnityEngine;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using BRT;
+using System.Text.RegularExpressions;
+using UnityEngine;
 
+public enum BRTResourceType
+{
+    HRTF,
+    NFC,
+    BRIR,
+    Directivity
+}
+
+/// <summary>
+/// Lists the SOFA files bundled under Resources/Data (stored with a .bytes extension).
+/// Configurations select a specific file, with optional alternatives at other sample rates
+/// (see BRT.ResourceSelection and BRT.BRTSystem.PlanResource).
+/// </summary>
 public static class BRTResourceCatalog
 {
+    /// <summary>SOFA file names per type (e.g. "BRIR_Library_48000Hz.sofa"), sorted.</summary>
     public static string[] HRTF;
     public static string[] NFC;
     public static string[] BRIR;
     public static string[] Directivity;
 
-    private static bool _built;
-    
     public const string HRTFResourceFolder = "Data/HRTF/";
     public const string BRIRResourceFolder = "Data/BRIR/";
     public const string DirectivityResourceFolder = "Data/Directivity/";
     public const string NFCFilterResourceFolder = "Data/SOSFilters/";
+
+    private static bool _built;
+
+    // A trailing sample rate in a file name: _44100Hz, _48000Hz, _44100, _44.1Khz, _48Khz, _96Khz
+    private static readonly Regex SampleRateSuffix = new(
+        @"^(?<stem>.+)_(?<value>\d+(?:\.\d+)?)(?<kilo>k)?(?:hz)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static void Rebuild()
     {
@@ -26,30 +48,120 @@ public static class BRTResourceCatalog
         _built = true;
     }
 
-    public static string GetHRTF(int index) => Get(HRTF, index);
-    public static string GetNFC(int index) => Get(NFC, index);
-    public static string GetBRIR(int index) => Get(BRIR, index);
-    public static string GetDirectivity(int index) => Get(Directivity, index);
-
-    private static string Get(string[] arr, int index)
-    {
-        if (arr == null || index < 0 || index >= arr.Length)
-            return null;
-
-        return arr[index];
-    }
-
     public static void Ensure()
     {
         if (!_built)
             Rebuild();
     }
 
+    public static string Folder(BRTResourceType type) => type switch
+    {
+        BRTResourceType.HRTF => HRTFResourceFolder,
+        BRTResourceType.NFC => NFCFilterResourceFolder,
+        BRTResourceType.BRIR => BRIRResourceFolder,
+        BRTResourceType.Directivity => DirectivityResourceFolder,
+        _ => throw new ArgumentOutOfRangeException(nameof(type))
+    };
+
+    public static string[] Files(BRTResourceType type)
+    {
+        Ensure();
+        return type switch
+        {
+            BRTResourceType.HRTF => HRTF,
+            BRTResourceType.NFC => NFC,
+            BRTResourceType.BRIR => BRIR,
+            BRTResourceType.Directivity => Directivity,
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
+    }
+
+    public static bool Contains(BRTResourceType type, string file) =>
+        !string.IsNullOrEmpty(file) && Array.IndexOf(Files(type), file) >= 0;
+
+    public static string GetHRTF(int index) => Get(BRTResourceType.HRTF, index);
+    public static string GetNFC(int index) => Get(BRTResourceType.NFC, index);
+    public static string GetBRIR(int index) => Get(BRTResourceType.BRIR, index);
+    public static string GetDirectivity(int index) => Get(BRTResourceType.Directivity, index);
+
+    /// <summary>File name at <paramref name="index"/> in <see cref="Files"/>, or null.</summary>
+    public static string Get(BRTResourceType type, int index)
+    {
+        var files = Files(type);
+        return files != null && index >= 0 && index < files.Length ? files[index] : null;
+    }
+
+    /// <summary>Resources path (without the .bytes extension) of a file.</summary>
+    public static string ResourcePath(BRTResourceType type, string file) => Folder(type) + file;
+
+    /// <summary>
+    /// Other files in the same folder whose names differ from <paramref name="file"/> only in the
+    /// sample rate (e.g. "Foo_44100Hz.sofa" for "Foo_48000Hz.sofa"). Only used to suggest alternatives:
+    /// a matching name says nothing about whether the data matches, or about the file's real rate.
+    /// </summary>
+    public static IEnumerable<string> SameNameAtOtherRates(BRTResourceType type, string file)
+    {
+        var (stem, rate) = SplitSampleRate(file);
+        if (rate == 0)
+            yield break;
+
+        foreach (var other in Files(type))
+        {
+            if (other == file)
+                continue;
+
+            var (otherStem, otherRate) = SplitSampleRate(other);
+            if (otherRate != 0 && otherStem == stem)
+                yield return other;
+        }
+    }
+
+    /// <summary>
+    /// Configurations used to store an index into the alphabetical list of files in a
+    /// resource folder. Returns the file name at that index, or null.
+    /// </summary>
+    public static string FileFromLegacyIndex(BRTResourceType type, int index)
+    {
+        if (index < 0)
+            return null;
+
+        // Same list and ordering as the index-based catalog used.
+        var files = LoadFileNames(Folder(type)).OrderBy(x => x).ToArray();
+        return index < files.Length ? files[index] : null;
+    }
+
+    /// <summary>
+    /// Splits "Foo_48000Hz.sofa" into ("Foo", 48000). Returns rate 0 if the name carries no
+    /// sample rate. This only reads the name; it says nothing about the file's contents.
+    /// </summary>
+    public static (string stem, int sampleRate) SplitSampleRate(string file)
+    {
+        var name = file.EndsWith(".sofa", StringComparison.OrdinalIgnoreCase)
+            ? file.Substring(0, file.Length - ".sofa".Length)
+            : file;
+
+        var match = SampleRateSuffix.Match(name);
+        if (match.Success &&
+            double.TryParse(match.Groups["value"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            bool kilo = match.Groups["kilo"].Success;
+            int rate = (int)Math.Round(kilo ? value * 1000.0 : value);
+
+            // Without a "k", only accept plausible audio rates so names like "..._fir_512" are left alone.
+            if (kilo || (rate >= 8000 && match.Groups["value"].Value.IndexOf('.') < 0))
+                return (match.Groups["stem"].Value, rate);
+        }
+
+        return (name, 0);
+    }
+
     private static string[] Load(string folder)
     {
-        return Resources.LoadAll<TextAsset>(folder)
-            .Select(x => x.name)
-            .OrderBy(x => x)
-            .ToArray();
+        return LoadFileNames(folder).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+    }
+
+    private static IEnumerable<string> LoadFileNames(string folder)
+    {
+        return Resources.LoadAll<TextAsset>(folder).Select(x => x.name);
     }
 }
