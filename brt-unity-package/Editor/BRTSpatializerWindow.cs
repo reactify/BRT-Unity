@@ -1,21 +1,20 @@
+using System.Linq;
 using UnityEditor;
+using UnityEditor.PackageManager;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace BRT.Editor
 {
+    /// <summary>
+    /// Chooses the configuration each scene uses (the project default, or a scene's own, saved in
+    /// BRTSettings) and edits the active one: the asset outside Play mode, the live copy in Play mode.
+    /// </summary>
     public class BRTSpatializerWindow : EditorWindow
     {
         private BRTConfiguration[] _presets;
-        private int _selectedIndex = -1;
-
-        private BRTConfiguration _sourcePreset;
-
-        private UnityEditor.Editor _runtimeEditor;
+        private UnityEditor.Editor _configEditor;
         private Vector2 _scrollPosition;
-
-        // --------------------------------------------------------------------
-        // Window
-        // --------------------------------------------------------------------
 
         [MenuItem("BRT/Spatializer")]
         public static void Open()
@@ -23,30 +22,19 @@ namespace BRT.Editor
             GetWindow<BRTSpatializerWindow>("BRT Spatializer");
         }
 
-        // --------------------------------------------------------------------
-        // Lifecycle
-        // --------------------------------------------------------------------
-
         private void OnEnable()
         {
             LoadPresets();
-            SyncToActiveConfig();
+
+            if (BRTSystem.ActiveConfig == null)
+                BRTEditorLifecycle.SelectConfigForActiveScene();
         }
 
-        private void OnDisable()
-        {
-            if (_runtimeEditor != null)
-            {
-                DestroyImmediate(_runtimeEditor);
-                _runtimeEditor = null;
-            }
-        }
+        private void OnDisable() => DestroyConfigEditor();
 
-        private void OnFocus()
-        {
-            SyncToActiveConfig();
-            Repaint();
-        }
+        private void OnFocus() => Repaint();
+
+        private void OnInspectorUpdate() => Repaint();
 
         // --------------------------------------------------------------------
         // GUI
@@ -55,227 +43,233 @@ namespace BRT.Editor
         private void OnGUI()
         {
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);
-            
-            EditorGUILayout.Space(5);
-            EditorGUILayout.LabelField("BRT Spatializer", EditorStyles.boldLabel);
+            EditorGUILayout.Space(6);
 
             if (_presets == null || _presets.Length == 0)
             {
-                EditorGUILayout.HelpBox(
-                    "No BRTConfiguration presets found in Resources.",
-                    MessageType.Warning);
-
+                EditorGUILayout.HelpBox("No BRTConfiguration presets found in Resources.", MessageType.Warning);
                 if (GUILayout.Button("Refresh"))
                     LoadPresets();
-
-                return;
             }
-
-            DrawPresetSelector();
-
-            EditorGUILayout.Space(10);
-
-            DrawActiveInfo();
-
-            EditorGUILayout.Space(10);
-
-            DrawRuntimeInspector();
-
-            EditorGUILayout.Space(10);
-
-            if (GUILayout.Button("Refresh Presets"))
+            else
             {
-                LoadPresets();
-                SyncToActiveConfig();
+                DrawConfigurationChoice();
+                EditorGUILayout.Space(16);
+                DrawActiveConfiguration();
+                EditorGUILayout.Space(16);
+
+                if (GUILayout.Button("Refresh Presets"))
+                    LoadPresets();
             }
-            
+
+            EditorGUILayout.Space(6);
             EditorGUILayout.EndScrollView();
         }
 
-        // --------------------------------------------------------------------
-        // Preset selection
-        // --------------------------------------------------------------------
-
-        private void DrawPresetSelector()
+        // Which configuration the project and the open scene use.
+        private void DrawConfigurationChoice()
         {
-            string[] names = new string[_presets.Length];
+            EditorGUILayout.LabelField("Configuration", EditorStyles.boldLabel);
 
-            for (int i = 0; i < _presets.Length; i++)
+            var projectDefault = BRTSettings.DefaultConfiguration();
+            var chosenDefault = PresetPopup("Project default", projectDefault, null);
+            if (chosenDefault != null && chosenDefault != projectDefault)
             {
-                var name = _presets[i] ? _presets[i].name : "<Missing>";
-
-                if (_presets[i] == _sourcePreset && IsDirty())
-                    name += " *";
-
-                names[i] = name;
+                var settings = GetOrCreateSettings();
+                Undo.RecordObject(settings, "Set BRT project default configuration");
+                settings.defaultConfiguration = chosenDefault;
+                Save(settings);
+                projectDefault = chosenDefault;
+                BRTSystem.SetConfigForScene(SceneManager.GetActiveScene());
             }
 
-            EditorGUILayout.BeginHorizontal();
-
-            int newIndex = EditorGUILayout.Popup("Preset", _selectedIndex, names);
-
-            bool reloadClicked = GUILayout.Button("Reload", GUILayout.Width(70));
-
-            if (newIndex != _selectedIndex || reloadClicked)
+            var scene = SceneManager.GetActiveScene();
+            if (string.IsNullOrEmpty(scene.path))
             {
-                _selectedIndex = newIndex;
-
-                if (_selectedIndex >= 0 && _selectedIndex < _presets.Length)
+                EditorGUILayout.LabelField("This scene", "Save the scene to give it its own configuration.");
+            }
+            else
+            {
+                var own = BRTSettings.Load()?.OwnConfiguration(scene.path);
+                var defaultLabel = $"Project default ({(projectDefault != null ? projectDefault.name : "none")})";
+                var chosen = PresetPopup($"Scene '{scene.name}'", own, defaultLabel);
+                if (chosen != own)
                 {
-                    _sourcePreset = _presets[_selectedIndex];
-
-                    BRTSystem.SetConfig(_sourcePreset, true);
-
-                    SyncToActiveConfig();
+                    SetSceneConfiguration(scene.path, chosen);
+                    BRTSystem.SetConfigForScene(scene);
                 }
             }
 
-            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.LabelField(" ",
+                "Loading a scene switches to its configuration. Code can also switch with BRTSystem.SetConfig.",
+                EditorStyles.wordWrappedMiniLabel);
         }
 
-        // --------------------------------------------------------------------
-        // Active info
-        // --------------------------------------------------------------------
-
-        private void DrawActiveInfo()
+        // The active configuration's settings: the asset outside Play mode, the live copy in Play mode.
+        private void DrawActiveConfiguration()
         {
-            EditorGUILayout.LabelField("Active Runtime Config", EditorStyles.boldLabel);
+            bool playing = Application.isPlaying;
+            var source = BRTSystem.ActiveConfigSource;
+            var target = playing ? BRTSystem.ActiveConfig : source;
 
-            var active = BRTSystem.ActiveConfig;
-
-            if (active == null)
+            if (target == null)
             {
-                EditorGUILayout.LabelField("None");
+                EditorGUILayout.LabelField("Active configuration", "None");
                 return;
             }
 
-            string label = active.name;
+            bool modified = playing && source != null && ComputeHash(target) != ComputeHash(source);
 
-            if (_sourcePreset != null && IsDirty())
-                label += " (Modified)";
-
-            EditorGUILayout.LabelField(label);
-        }
-
-        // --------------------------------------------------------------------
-        // Runtime inspector
-        // --------------------------------------------------------------------
-
-        private void DrawRuntimeInspector()
-        {
-            var active = BRTSystem.ActiveConfig;
-
-            if (active == null)
-                return;
-
-            if (_runtimeEditor == null || _runtimeEditor.target != active)
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("Active configuration", target.name + (modified ? " (modified)" : ""), EditorStyles.boldLabel);
+            if (playing)
             {
-                if (_runtimeEditor != null)
-                    DestroyImmediate(_runtimeEditor);
-
-                _runtimeEditor = UnityEditor.Editor.CreateEditor(active);
-            }
-
-            EditorGUILayout.LabelField("Runtime Configuration", EditorStyles.boldLabel);
-
-            EditorGUI.BeginChangeCheck();
-
-            _runtimeEditor.OnInspectorGUI();
-
-            // The editor has applied the change to the active configuration; apply it to BRT too,
-            // reloading only what changed.
-            if (EditorGUI.EndChangeCheck())
-                BRTSystem.ApplyChanges();
-        }
-
-        // --------------------------------------------------------------------
-        // Sync
-        // --------------------------------------------------------------------
-
-        private void SyncToActiveConfig()
-        {
-            var active = BRTSystem.ActiveConfig;
-
-            _selectedIndex = -1;
-
-            if (_presets != null && _sourcePreset != null)
-            {
-                for (int i = 0; i < _presets.Length; i++)
+                using (new EditorGUI.DisabledScope(!modified))
                 {
-                    if (_presets[i] == _sourcePreset)
+                    if (GUILayout.Button(new GUIContent("Revert", $"Discard changes made in Play mode and reload {source?.name}"), GUILayout.Width(70)))
                     {
-                        _selectedIndex = i;
-                        break;
+                        BRTSystem.SetConfig(source, reset: true);
+                        GUIUtility.ExitGUI();
                     }
                 }
             }
+            EditorGUILayout.EndHorizontal();
 
-            if (_runtimeEditor != null)
+            bool readOnly = !playing && IsReadOnly(target);
+            string note = playing
+                ? $"Changes apply immediately and last until Play mode ends. Edit {target.name} outside Play mode to keep them."
+                : readOnly
+                    ? $"{target.name} is part of the installed BRT Unity package and can't be changed. Duplicate it into your project's Resources folder to edit it."
+                    : $"Changes are saved to {target.name}. Nothing is loaded until Play mode.";
+            EditorGUILayout.LabelField(note, EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.Space(8);
+
+            if (_configEditor == null || _configEditor.target != target)
             {
-                DestroyImmediate(_runtimeEditor);
-                _runtimeEditor = null;
+                DestroyConfigEditor();
+                _configEditor = UnityEditor.Editor.CreateEditor(target);
             }
 
-            if (active != null)
+            EditorGUI.BeginChangeCheck();
+            using (new EditorGUI.DisabledScope(readOnly))
+                _configEditor.OnInspectorGUI();
+
+            // The editor has applied the change to the target; in Play mode, apply it to BRT too,
+            // reloading only what changed.
+            if (EditorGUI.EndChangeCheck() && playing)
+                BRTSystem.ApplyChanges();
+        }
+
+        // Popup of the presets, with an optional first entry for "none" (returned as null).
+        private BRTConfiguration PresetPopup(string label, BRTConfiguration current, string noneLabel)
+        {
+            var options = _presets.ToList();
+            if (current != null && !options.Contains(current))
+                options.Add(current);
+
+            var names = options.Select(p => p != null ? p.name : "<Missing>").ToList();
+            int offset = 0;
+            if (noneLabel != null)
             {
-                _runtimeEditor = UnityEditor.Editor.CreateEditor(active);
+                names.Insert(0, noneLabel);
+                offset = 1;
             }
+
+            int index = current != null ? options.IndexOf(current) + offset : (noneLabel != null ? 0 : -1);
+            int selected = EditorGUILayout.Popup(label, index, names.ToArray());
+
+            if (selected == index || selected < 0)
+                return current;
+            return selected < offset ? null : options[selected - offset];
         }
 
         // --------------------------------------------------------------------
-        // Dirty detection (generic, stable)
+        // Settings
         // --------------------------------------------------------------------
 
-        private bool IsDirty()
+        private static void SetSceneConfiguration(string scenePath, BRTConfiguration configuration)
         {
-            var active = BRTSystem.ActiveConfig;
+            var settings = configuration != null ? GetOrCreateSettings() : BRTSettings.Load();
+            if (settings == null)
+                return;
 
-            if (_sourcePreset == null || active == null)
+            Undo.RecordObject(settings, "Set BRT scene configuration");
+            settings.scenes.RemoveAll(s => s == null || s.scenePath == scenePath);
+            if (configuration != null)
+                settings.scenes.Add(new SceneConfiguration { scenePath = scenePath, configuration = configuration });
+            Save(settings);
+        }
+
+        private static BRTSettings GetOrCreateSettings()
+        {
+            var settings = BRTSettings.Load();
+            if (settings != null)
+                return settings;
+
+            const string folder = "Assets/Resources";
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder("Assets", "Resources");
+
+            settings = CreateInstance<BRTSettings>();
+            AssetDatabase.CreateAsset(settings, $"{folder}/{BRTSettings.ResourceName}.asset");
+            Debug.Log($"[BRT] Created {folder}/{BRTSettings.ResourceName}.asset to store which configuration each scene uses.", settings);
+            return settings;
+        }
+
+        private static void Save(BRTSettings settings)
+        {
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssetIfDirty(settings);
+        }
+
+        // Assets of a package installed from a registry or git can't be changed.
+        private static bool IsReadOnly(Object asset)
+        {
+            var path = AssetDatabase.GetAssetPath(asset);
+            if (string.IsNullOrEmpty(path))
                 return false;
 
-            return ComputeHash(_sourcePreset) != ComputeHash(active);
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
+            return package != null && package.source != PackageSource.Local && package.source != PackageSource.Embedded;
         }
 
-        private int ComputeHash(Object obj)
+        // --------------------------------------------------------------------
+        // Helpers
+        // --------------------------------------------------------------------
+
+        private void DestroyConfigEditor()
+        {
+            if (_configEditor != null)
+                DestroyImmediate(_configEditor);
+            _configEditor = null;
+        }
+
+        private void LoadPresets()
+        {
+            _presets = Resources.LoadAll<BRTConfiguration>("");
+        }
+
+        // Hash of every visible serialized value, to tell whether the live copy differs from its asset.
+        private static int ComputeHash(Object obj)
         {
             var so = new SerializedObject(obj);
             var prop = so.GetIterator();
-
             int hash = 17;
-            bool enterChildren = true;
 
-            while (prop.NextVisible(enterChildren))
+            while (prop.NextVisible(true))
             {
-                enterChildren = false;
-
                 if (prop.propertyPath == "m_Script")
                     continue;
 
                 hash = hash * 31 + prop.propertyPath.GetHashCode();
-
                 switch (prop.propertyType)
                 {
-                    case SerializedPropertyType.Integer:
-                        hash = hash * 31 + prop.intValue;
-                        break;
-
-                    case SerializedPropertyType.Boolean:
-                        hash = hash * 31 + (prop.boolValue ? 1 : 0);
-                        break;
-
-                    case SerializedPropertyType.Float:
-                        hash = hash * 31 + prop.floatValue.GetHashCode();
-                        break;
-
-                    case SerializedPropertyType.String:
-                        if (prop.stringValue != null)
-                            hash = hash * 31 + prop.stringValue.GetHashCode();
-                        break;
-
-                    case SerializedPropertyType.Enum:
-                        hash = hash * 31 + prop.enumValueIndex;
-                        break;
-
+                    case SerializedPropertyType.Integer: hash = hash * 31 + prop.intValue; break;
+                    case SerializedPropertyType.Boolean: hash = hash * 31 + (prop.boolValue ? 1 : 0); break;
+                    case SerializedPropertyType.Float: hash = hash * 31 + prop.floatValue.GetHashCode(); break;
+                    case SerializedPropertyType.String: hash = hash * 31 + (prop.stringValue ?? "").GetHashCode(); break;
+                    case SerializedPropertyType.Enum: hash = hash * 31 + prop.enumValueIndex; break;
+                    case SerializedPropertyType.ArraySize: hash = hash * 31 + prop.intValue; break;
                     case SerializedPropertyType.ObjectReference:
                         hash = hash * 31 + (prop.objectReferenceValue ? prop.objectReferenceValue.GetInstanceID() : 0);
                         break;
@@ -283,15 +277,6 @@ namespace BRT.Editor
             }
 
             return hash;
-        }
-
-        // --------------------------------------------------------------------
-        // Loading
-        // --------------------------------------------------------------------
-
-        private void LoadPresets()
-        {
-            _presets = Resources.LoadAll<BRTConfiguration>("");
         }
     }
 }

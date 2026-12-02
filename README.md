@@ -35,6 +35,14 @@ After adding the package to a Unity project, the sample can be imported from Pac
 
 The imported sample can then be opened from the project’s `Assets/Samples` directory.
 
+## Choosing a configuration
+
+Open **BRT > Spatializer** and choose the **Project default** configuration, and optionally a different one for the open scene. The choice is saved in `Assets/Resources/BRTSettings.asset`, so builds use it too. Without it, every scene uses `BRTDefault`.
+
+When a scene loads, BRT switches to that scene's configuration. Code can switch at any time with `BRTSystem.SetConfig(configuration, reset: true)`; the next scene load switches again.
+
+Outside Play mode, the window edits the configuration asset itself and loads nothing. In Play mode it edits a live copy: changes apply immediately, reloading only the resources that changed, and **Revert** goes back to the asset.
+
 ## Sample rates
 
 Unity processes audio at the output device's sample rate, so BRT runs at whatever rate the player's device uses. If the output device or its sample rate changes, the graph is rebuilt and its resources are loaded again.

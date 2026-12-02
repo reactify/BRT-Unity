@@ -4,6 +4,7 @@ namespace BRT
     using System.Collections.Generic;
     using System.Linq;
     using UnityEngine;
+    using UnityEngine.SceneManagement;
 
     /// <summary>How a resource is used at the current output sample rate (see BRTSystem.PlanResource).</summary>
     public enum ResourceUse
@@ -47,6 +48,9 @@ namespace BRT
 
         private static BRTConfiguration _activeConfig;
 
+        // The asset _activeConfig was copied from
+        private static BRTConfiguration _sourceConfig;
+
         // Listeners and models of the graph as last built (see Structure)
         private static string _builtStructure;
 
@@ -54,7 +58,11 @@ namespace BRT
         // Public API
         // --------------------------------------------------------------------
 
+        /// <summary>The configuration in use: a copy of ActiveConfigSource, which edits change without touching the asset.</summary>
         public static BRTConfiguration ActiveConfig => _activeConfig;
+
+        /// <summary>The configuration asset ActiveConfig was copied from.</summary>
+        public static BRTConfiguration ActiveConfigSource => _sourceConfig;
 
         /// <summary>
         /// Raised after the BRT graph has been rebuilt from scratch, e.g. after the audio
@@ -93,8 +101,11 @@ namespace BRT
             AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
             AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
 
-            // Otherwise load default
-            config ??= Resources.Load<BRTConfiguration>("BRTDefault");
+            // Each scene uses its own configuration or the project default (see BRTSettings).
+            SceneManager.activeSceneChanged -= OnActiveSceneChanged;
+            SceneManager.activeSceneChanged += OnActiveSceneChanged;
+
+            config ??= BRTSettings.ConfigurationFor(SceneManager.GetActiveScene());
             SetConfig(config, reset: true);
 
             _initialized = true;
@@ -107,6 +118,7 @@ namespace BRT
             // NativePluginWrapper.BRTSpatializerDestroy();
 
             AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
+            SceneManager.activeSceneChanged -= OnActiveSceneChanged;
 
             ClearState();
         }
@@ -115,7 +127,21 @@ namespace BRT
         {
             ClearState();
             _activeConfig = null;
+            _sourceConfig = null;
         }
+
+        /// <summary>Switches to the configuration <paramref name="scene"/> uses, unless it's already active.</summary>
+        public static void SetConfigForScene(Scene scene)
+        {
+            var config = BRTSettings.ConfigurationFor(scene);
+            if (config == null || config == _sourceConfig)
+                return;
+
+            Logger.LogInfo($"Scene '{scene.name}' uses configuration '{config.name}'");
+            SetConfig(config, reset: true);
+        }
+
+        private static void OnActiveSceneChanged(Scene previous, Scene next) => SetConfigForScene(next);
 
         // --------------------------------------------------------------------
         // Config entry point
@@ -126,6 +152,7 @@ namespace BRT
             if (config == null)
                 return;
             
+            _sourceConfig = config;
             _activeConfig = UnityEngine.Object.Instantiate(config);
             _activeConfig.name = config.name;
 
