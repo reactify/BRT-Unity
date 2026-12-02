@@ -182,15 +182,10 @@ namespace BRT.Editor
 
             _runtimeEditor.OnInspectorGUI();
 
+            // The editor has applied the change to the active configuration; apply it to BRT too,
+            // reloading only what changed.
             if (EditorGUI.EndChangeCheck())
-            {
-                _runtimeEditor.serializedObject.ApplyModifiedProperties();
-
-                BRTSystem.SetConfig(active, true);
-
-                SyncToActiveConfig();
-                Repaint();
-            }
+                BRTSystem.ApplyChanges();
         }
 
         // --------------------------------------------------------------------

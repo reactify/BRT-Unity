@@ -2,6 +2,7 @@ namespace BRT
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using UnityEngine;
 
     /// <summary>How a resource is used at the current output sample rate (see BRTSystem.PlanResource).</summary>
@@ -45,6 +46,9 @@ namespace BRT
         private static bool _initialized;
 
         private static BRTConfiguration _activeConfig;
+
+        // Listeners and models of the graph as last built (see Structure)
+        private static string _builtStructure;
 
         // --------------------------------------------------------------------
         // Public API
@@ -139,11 +143,47 @@ namespace BRT
         }
 
         /// <summary>
+        /// Applies edits made to ActiveConfig: rebuilds the graph if listeners or models were added,
+        /// removed or changed type; otherwise updates parameters and reloads only the resources whose
+        /// file changed. Outside Play mode nothing is applied, as there is no BRT instance.
+        /// </summary>
+        public static void ApplyChanges()
+        {
+            if (_activeConfig == null || !CanUsePlugin)
+                return;
+
+            if (Structure(_activeConfig) != _builtStructure)
+                RebuildGraph();
+            else
+                ApplyRuntimeConfig();
+        }
+
+        // The native BRT instance only exists while playing (in a built player, always).
+        private static bool CanUsePlugin => Application.isPlaying;
+
+        // Identifies the listeners and models a configuration creates, which only a rebuild can change.
+        private static string Structure(BRTConfiguration config)
+        {
+            var listeners = (config.listenerModels ?? new List<ListenerModel>())
+                .Select(m => $"{m?.modelID}/{m?.listenerID}/{(int?)m?.parameters.type}");
+            var environments = (config.listenerEnvironmentModels ?? new List<ListenerEnvironmentModel>())
+                .Select(m => $"{m?.modelID}/{m?.listenerID}/{(int?)m?.parameters.type}");
+            var environment = config.environmentModel;
+            return string.Join("|", listeners) + "#" + string.Join("|", environments) + "#" +
+                   $"{environment?.modelID}/{environment?.listenerModelID}/{(int?)environment?.parameters.type}";
+        }
+
+        /// <summary>
         /// Recreates the native BRT instance for the current audio output configuration and
         /// builds the graph from the active configuration.
         /// </summary>
         private static void RebuildGraph()
         {
+            if (!CanUsePlugin)
+                return;
+
+            _builtStructure = Structure(_activeConfig);
+
             // Create the native instance here rather than waiting for the mixer effects, so
             // resources can be loaded before the scene's audio starts. The effects reuse the
             // instance as long as their sample rate and buffer size match.
@@ -177,6 +217,9 @@ namespace BRT
         // --------------------------------------------------------------------
         public static void ApplyRuntimeConfig()
         {
+            if (!CanUsePlugin)
+                return;
+
             if (_activeConfig == null)
             {
                 Logger.LogError("ApplyRuntimeConfig called with null config");
@@ -406,6 +449,20 @@ namespace BRT
         internal static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, Func<string, bool> load)
         {
             var status = PlanResource(type, selection, AudioSettings.outputSampleRate);
+
+            // Outside Play mode there is nothing to load into; the plan is what will happen.
+            if (!CanUsePlugin)
+                return status;
+
+            // Unchanged since the last load (e.g. ApplyChanges after an edit to something else): keep it,
+            // without loading or logging again. Failed loads are retried.
+            if (type != BRTResourceType.Directivity && _statuses.TryGetValue(type, out var previous) &&
+                previous.usedFile == status.usedFile && previous.outputSampleRate == status.outputSampleRate &&
+                (previous.IsLoaded || previous.use == status.use))
+            {
+                _statuses[type] = status;
+                return status;
+            }
 
             if (status.IsLoaded)
             {
