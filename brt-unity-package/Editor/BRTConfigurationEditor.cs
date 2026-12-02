@@ -34,16 +34,16 @@ namespace BRT.Editor
         {
             serializedObject.Update();
 
-            EditorGUILayout.LabelField("BRT Configuration", EditorStyles.boldLabel);
-            EditorGUILayout.Space(10);
-
             EditorGUILayout.LabelField("Output sample rate", $"{AudioSettings.outputSampleRate} Hz");
-            EditorGUILayout.Space(10);
+            EditorGUILayout.Space(SectionSpacing);
 
             DrawListenerModels();
 
             serializedObject.ApplyModifiedProperties();
         }
+
+        private const float SectionSpacing = 18;
+        private const float BlockSpacing = 10;
 
         private void DrawListenerModels()
         {
@@ -51,17 +51,15 @@ namespace BRT.Editor
             {
                 EditorGUILayout.LabelField("Listener Model", EditorStyles.boldLabel);
                 DrawListenerModel(listenerModels.GetArrayElementAtIndex(0));
+                EditorGUILayout.Space(SectionSpacing);
             }
-
-            EditorGUILayout.Space(10);
 
             if (listenerEnvironmentModels != null && listenerEnvironmentModels.arraySize > 0)
             {
                 EditorGUILayout.LabelField("Listener Environment Model", EditorStyles.boldLabel);
                 DrawListenerModel(listenerEnvironmentModels.GetArrayElementAtIndex(0));
+                EditorGUILayout.Space(SectionSpacing);
             }
-
-            EditorGUILayout.Space(10);
 
             if (environmentModel != null)
             {
@@ -84,15 +82,24 @@ namespace BRT.Editor
                 switch (prop.name)
                 {
                     case "HRTF":
+                        EditorGUILayout.Space(BlockSpacing);
                         DrawResource("HRTF", prop, BRTResourceType.HRTF);
                         break;
 
                     case "NFC":
+                        EditorGUILayout.Space(BlockSpacing);
                         DrawResource("NFC Filter", prop, BRTResourceType.NFC);
                         break;
 
                     case "BRIR":
+                        EditorGUILayout.Space(BlockSpacing);
                         DrawResource("BRIR", prop, BRTResourceType.BRIR);
+                        break;
+
+                    // Shown open, rather than as a foldout that has to be expanded every time
+                    case "parameters":
+                        EditorGUILayout.Space(BlockSpacing);
+                        DrawChildren("Parameters", prop);
                         break;
 
                     // Legacy indices, migrated to the selections above
@@ -108,6 +115,26 @@ namespace BRT.Editor
 
                 if (!prop.NextVisible(false))
                     break;
+            }
+
+            EditorGUI.indentLevel--;
+        }
+
+        private static void DrawChildren(string label, SerializedProperty prop)
+        {
+            EditorGUILayout.LabelField(label, EditorStyles.miniBoldLabel);
+            EditorGUI.indentLevel++;
+
+            var child = prop.Copy();
+            var end = prop.GetEndProperty();
+            if (child.NextVisible(true))
+            {
+                while (!SerializedProperty.EqualContents(child, end))
+                {
+                    EditorGUILayout.PropertyField(child, true);
+                    if (!child.NextVisible(false))
+                        break;
+                }
             }
 
             EditorGUI.indentLevel--;
@@ -238,6 +265,13 @@ namespace BRT.Editor
         {
             if (status.use == ResourceUse.NotSelected)
                 return;
+
+            // The usual case needs no box
+            if (status.use == ResourceUse.AsMeasured)
+            {
+                EditorGUILayout.LabelField(" ", $"Used as recorded at {status.outputSampleRate} Hz output", EditorStyles.miniLabel);
+                return;
+            }
 
             var messageType = status.use switch
             {
