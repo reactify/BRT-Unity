@@ -2,6 +2,7 @@
 #include <string>
 #include "Logging.h"
 #include "SofaReaderAccess.h"
+#include "SofaResampler.h"
 
 #ifndef _APP_UTILS_HPP_
 #define _APP_UTILS_HPP_
@@ -13,8 +14,9 @@ class AppUtils
 public:
     /**
      * Reads FIR data (HRTF, BRIR or directivity) from a SOFA file the way CSOFAReader's public
-     * Read*FromSofa methods do, calling BRT's private reading methods on the opened file (see
-     * SofaReaderAccess.h). This lets us accept directivity files that use the convention's old name.
+     * Read*FromSofa methods do, but first resamples it to the output sample rate if the file
+     * was recorded at another rate. BRT has no hook for this, so after opening the file we call
+     * its private reading methods ourselves (see SofaReaderAccess.h).
      */
     static bool ReadFIRSofaFile(const std::string& _filePath, const std::string& kind
         , std::shared_ptr<BRTServices::CServicesBase> data, BRTServices::TServiceType serviceType
@@ -43,9 +45,16 @@ public:
             return false;
         }
 
-        if (loader.GetSamplingRate() != Common::CGlobalParameters().GetSampleRate()) {
-            BRT_Log (2, "The sample rate in " + kind + " SOFA file doesn't match the configuration");
-            return false;
+        const int fileSampleRate = loader.GetSamplingRate();
+        const int outputSampleRate = Common::CGlobalParameters().GetSampleRate();
+        if (fileSampleRate != outputSampleRate) {
+            BRT_Log (0, "Resampling " + kind + " SOFA file from " + std::to_string (fileSampleRate)
+                        + " Hz to " + std::to_string (outputSampleRate) + " Hz");
+            std::string error;
+            if (!SofaResampler::ResampleLoadedData (loader, outputSampleRate, error)) {
+                BRT_Log (2, "Error resampling " + kind + " SOFA file: " + error);
+                return false;
+            }
         }
 
         BRTReaders::CSOFAReader sofaReader;
@@ -107,7 +116,10 @@ public:
         }
         if (globalParameters.GetSampleRate() != sampleRateInSOFAFile)
         {
-            BRT_Log (2, "The sample rate in ILD SOFA file doesn't match the configuration");
+            // SOS filter coefficients are designed for one sample rate and can't be resampled.
+            BRT_Log (2, "The sample rate of the ILD SOFA file (" + std::to_string (sampleRateInSOFAFile)
+                        + " Hz) doesn't match the output sample rate (" + std::to_string (globalParameters.GetSampleRate())
+                        + " Hz). Near-field compensation filters can't be resampled; use a file made for this rate.");
             return false;
         }
         
