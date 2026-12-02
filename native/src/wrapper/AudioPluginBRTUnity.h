@@ -67,6 +67,10 @@ bool BRTSpatializerLoadNearFieldCompensationFilter (const char* nfcFilterFile);
 UNITY_AUDIODSP_EXPORT_API
 bool BRTSpatializerLoadBRIR (const char* brirFile);
 
+/** Describes a SOFA file's data. info->sampleRate is -1 if the file can't be read. */
+UNITY_AUDIODSP_EXPORT_API
+void BRTGetSofaInfo (const char* sofaFile, BRTUnity::SofaInfo* info);
+
 UNITY_AUDIODSP_EXPORT_API
 bool BRTLoadSourceDirectivityTF (const char* soundSourceID, const char* directivityFile);
 

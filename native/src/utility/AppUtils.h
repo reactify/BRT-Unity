@@ -1,6 +1,8 @@
 
+#include <cmath>
 #include <string>
 #include "Logging.h"
+#include "Parameters.h"
 #include "SofaReaderAccess.h"
 #include "SofaResampler.h"
 
@@ -12,6 +14,35 @@
 class AppUtils
 {
 public:
+    /** Describes a SOFA file's data. sampleRate is -1 if the file can't be read. */
+    static BRTUnity::SofaInfo GetSofaInfo(const std::string& _filePath) {
+        BRTUnity::SofaInfo info {};
+        info.sampleRate = -1;
+
+        BRTReaders::CLibMySOFALoader loader(_filePath);
+        const MYSOFA_HRTF* hrtf = loader.getError() ? nullptr : loader.getHRTF();
+        if (hrtf == nullptr)
+            return info;
+
+        info.sampleRate = loader.GetSamplingRate();
+        info.measurements = (int) hrtf->M;
+        info.receivers = (int) hrtf->R;
+        info.emitters = (int) hrtf->E;
+        info.samples = (int) hrtf->N;
+
+        const std::string dataType = loader.GetDataType();
+        info.isFIR = dataType == "FIR" || dataType == "FIR-E";
+
+        if (info.isFIR && info.sampleRate > 0 && hrtf->N > 0 && hrtf->DataIR.values != nullptr && hrtf->DataIR.elements >= hrtf->N) {
+            double energy = 0.0;
+            for (unsigned int i = 0; i < hrtf->DataIR.elements; ++i)
+                energy += (double) hrtf->DataIR.values[i] * hrtf->DataIR.values[i];
+            const double impulseResponses = (double) (hrtf->DataIR.elements / hrtf->N);
+            info.levelDb = (float) (10.0 * std::log10 (info.sampleRate * energy / impulseResponses + 1e-30));
+        }
+        return info;
+    }
+
     /**
      * Reads FIR data (HRTF, BRIR or directivity) from a SOFA file the way CSOFAReader's public
      * Read*FromSofa methods do, but first resamples it to the output sample rate if the file

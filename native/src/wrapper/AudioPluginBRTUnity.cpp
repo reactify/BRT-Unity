@@ -201,6 +201,12 @@ bool BRTSpatializerLoadBRIR (const char* brirFile)
     return false;
 }
 
+void BRTGetSofaInfo (const char* sofaFile, BRTUnity::SofaInfo* info)
+{
+    if (info != nullptr)
+        *info = AppUtils::GetSofaInfo (sofaFile);
+}
+
 bool BRTLoadSourceDirectivityTF (const char* soundSourceID, const char* directivityFile)
 {
     BRT_Log (0, "Loading DirectivityTF " +  std::string (directivityFile));

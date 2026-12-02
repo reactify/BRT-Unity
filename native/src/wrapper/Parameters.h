@@ -28,6 +28,20 @@ struct ListenerModelParameters
 #pragma pack(pop)
 
 
+/** What a SOFA file contains, as reported by BRTGetSofaInfo. */
+struct SofaInfo
+{
+    int sampleRate;    // Hz, or -1 if the file can't be read
+    int measurements;  // M
+    int receivers;     // R
+    int emitters;      // E
+    int samples;       // N, length of each impulse response
+    int isFIR;         // 1 for impulse responses (HRTF, BRIR, directivity), 0 for other data such as SOS filters
+    float levelDb;     // 10·log10(sampleRate × mean impulse response energy). The same filter recorded at
+                       // different sample rates gives the same value, so files can be compared across rates.
+};
+
+
 enum class EnvironmentModelType : int
 {
     NoEnvironment,

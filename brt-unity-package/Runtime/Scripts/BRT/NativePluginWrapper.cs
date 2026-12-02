@@ -4,6 +4,31 @@ using AOT;
 
 namespace BRT
 {
+    /// <summary>What a SOFA file contains. Matches BRTUnity::SofaInfo in the native plugin.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SofaInfo
+    {
+        /// <summary>Hz, or -1 if the file can't be read.</summary>
+        public int sampleRate;
+        public int measurements;
+        public int receivers;
+        public int emitters;
+        /// <summary>Length of each impulse response, in samples.</summary>
+        public int samples;
+        /// <summary>1 for impulse responses (HRTF, BRIR, directivity), 0 for other data such as SOS filters.</summary>
+        public int isFIR;
+        /// <summary>
+        /// 10·log10(sampleRate × mean impulse response energy). The same filter recorded at different
+        /// sample rates gives the same value, so files can be compared across rates.
+        /// </summary>
+        public float levelDb;
+
+        public bool IsValid => sampleRate > 0;
+
+        /// <summary>Length of each impulse response, in seconds.</summary>
+        public double Duration => sampleRate > 0 ? (double)samples / sampleRate : 0;
+    }
+
     public static class NativePluginWrapper
     {
 #if UNITY_IOS && !UNITY_EDITOR
@@ -71,6 +96,10 @@ namespace BRT
 
         [DllImport(DLL_NAME)]
         public static extern bool BRTSpatializerLoadBRIR(string filePath);
+
+        /// <summary>Describes a SOFA file's data. info.sampleRate is -1 if the file can't be read.</summary>
+        [DllImport(DLL_NAME)]
+        public static extern void BRTGetSofaInfo(string sofaFile, out SofaInfo info);
         
         [DllImport(DLL_NAME)]
         public static extern bool BRTLoadSourceDirectivityTF (string soundSourceID, string directivityFile);
