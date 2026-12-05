@@ -120,9 +120,6 @@ public:
     }
     
     //==========================================================================
-    bool setHRTF (const char* hrtfFile);
-    bool setNFCFilter (const char* nfcFilterFile);
-    bool setBRIR (const char* brirFile);
     /** Load a file into one listener model, sharing data already loaded by others (see ResourceCache). */
     bool loadHRTF (const char* listenerModelID, const char* hrtfFile);
     bool loadNearFieldCompensationFilter (const char* listenerModelID, const char* nfcFile);

@@ -58,15 +58,6 @@ void BRTSetListenerModelParameters (const char* listenerModelId, const BRTUnity:
 UNITY_AUDIODSP_EXPORT_API
 void BRTSetEnvironmentModelParameters (const char* environmentModelId, const BRTUnity::EnvironmentModelParameters* params);
 
-UNITY_AUDIODSP_EXPORT_API
-bool BRTSpatializerLoadHRTF (const char* hrtfFile); // TODO: return index?
-
-UNITY_AUDIODSP_EXPORT_API
-bool BRTSpatializerLoadNearFieldCompensationFilter (const char* nfcFilterFile);
-
-UNITY_AUDIODSP_EXPORT_API
-bool BRTSpatializerLoadBRIR (const char* brirFile);
-
 // Loading files into listener models
 //
 // Each file is loaded into the listener model given by ID; models that use the same file at the

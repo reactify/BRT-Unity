@@ -169,39 +169,6 @@ void BRTSetEnvironmentModelParameters (const char* environmentModelId, const BRT
     BRT_Log (2, "[BRTSetEnvironmentModelParameters] No BRTLibrary instance found");
 }
 
-bool BRTSpatializerLoadHRTF (const char* hrtfFile) // TODO: return index?
-{
-    BRT_Log (0, "Loading HRTF " +  std::string (hrtfFile));
-    
-    if (auto brtInstance = BRTLibraryWrapper::instance())
-        return brtInstance->setHRTF (hrtfFile);
-    
-    BRT_Log (2, "[BRTSpatializerLoadHRTF] No BRTLibrary instance found");
-    return false;
-}
-
-bool BRTSpatializerLoadNearFieldCompensationFilter (const char* nfcFilterFile)
-{
-    BRT_Log (0, "Loading NFC Filter " +  std::string (nfcFilterFile));
-    
-    if (auto brtInstance = BRTLibraryWrapper::instance())
-        return brtInstance->setNFCFilter (nfcFilterFile);
-    
-    BRT_Log (2, "[BRTSpatializerLoadNearFieldCompensationFilter] No BRTLibrary instance found");
-    return false;
-}
-
-bool BRTSpatializerLoadBRIR (const char* brirFile)
-{
-    BRT_Log (0, "Loading BRIR " +  std::string (brirFile));
-    
-    if (auto brtInstance = BRTLibraryWrapper::instance())
-        return brtInstance->setBRIR (brirFile);
-
-    BRT_Log (2, "[BRTSpatializerLoadBRIR] No BRTLibrary instance found");
-    return false;
-}
-
 bool BRTLoadHRTF (const char* listenerModelID, const char* hrtfFile)
 {
     BRT_Log (0, std::string ("Loading HRTF ") + hrtfFile + " into " + listenerModelID);

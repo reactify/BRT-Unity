@@ -285,63 +285,6 @@ bool BRTLibraryWrapper::disconnectSoundSource (std::string soundSourceID, std::s
     return false;
 }
 
-bool BRTLibraryWrapper::setHRTF (const char* hrtfFile)
-{
-    auto hrtf = std::make_shared<BRTServices::CSphericalInterpolatedFIRTable>();
-    
-    if (! AppUtils::LoadHRTFSofaFile (hrtfFile, hrtf))
-    {
-        BRT_Log (2, "Error loading SOFA HRTF");
-        return false;
-    }
-    
-    const ScopedSetup guard (*this);
-
-    auto localListener = getListener();
-    if (! localListener)
-        return false;
-    
-    return localListener->SetHRTF (hrtf);
-}
-
-bool BRTLibraryWrapper::setNFCFilter (const char* nfcFilterFile)
-{
-    auto sosFilter = std::make_shared<BRTServices::CSphericalSOSTable>();
-    
-    if (! AppUtils::LoadNearFieldSOSFilter (nfcFilterFile, sosFilter))
-    {
-        BRT_Log (2, "Error loading SOFA NFC file");
-        return false;
-    }
-    
-    const ScopedSetup guard (*this);
-
-    auto localListener = getListener();
-    if (! localListener)
-        return false;
-    
-    return localListener->SetNearFieldCompensationFilters (sosFilter);
-}
-
-bool BRTLibraryWrapper::setBRIR (const char* brirFile)
-{
-    auto brir = std::make_shared<BRTServices::CSphericalFIRTable>();
-    
-    if (! AppUtils::LoadBRIRSofaFile (brirFile, brir, 0, 0, 0, 0))
-    {
-        BRT_Log (2, "Error loading SOFA BRIR file");
-        return false;
-    }
-    
-    const ScopedSetup guard (*this);
-    
-    auto localListener = getListener();
-    if (! localListener)
-        return false;
-    
-    return localListener->SetHRBRIR (brir);
-}
-
 namespace
 {
     std::string windowKey (const BRIRWindow& w)

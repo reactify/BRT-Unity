@@ -88,15 +88,6 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern void BRTSetEnvironmentModelParameters(string environmentModelId, ref EnvironmentModelParameters parameters);
 
-        [DllImport(DLL_NAME)]
-        public static extern bool BRTSpatializerLoadHRTF(string filePath);
-
-        [DllImport(DLL_NAME)]
-        public static extern bool BRTSpatializerLoadNearFieldCompensationFilter(string nfcFilterFile);
-
-        [DllImport(DLL_NAME)]
-        public static extern bool BRTSpatializerLoadBRIR(string filePath);
-
         // Loading files into listener models: each is loaded into the model given by ID, and models
         // using the same file share one copy (see the native ResourceCache).
 
