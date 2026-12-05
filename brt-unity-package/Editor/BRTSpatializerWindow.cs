@@ -31,7 +31,12 @@ namespace BRT.Editor
 
         private void OnDisable() => DestroyConfigEditor();
 
-        private void OnFocus() => Repaint();
+        // Picks up configurations created or deleted since
+        private void OnFocus()
+        {
+            LoadPresets();
+            Repaint();
+        }
 
         private void OnInspectorUpdate() => Repaint();
 
@@ -53,12 +58,8 @@ namespace BRT.Editor
             else
             {
                 DrawConfigurationChoice();
-                EditorGUILayout.Space(16);
+                EditorGUILayout.Space(12);
                 DrawActiveConfiguration();
-                EditorGUILayout.Space(16);
-
-                if (GUILayout.Button("Refresh Presets"))
-                    LoadPresets();
             }
 
             EditorGUILayout.Space(6);
@@ -68,10 +69,8 @@ namespace BRT.Editor
         // Which configuration the project uses.
         private void DrawConfigurationChoice()
         {
-            EditorGUILayout.LabelField("Configuration", EditorStyles.boldLabel);
-
             var projectDefault = BRTSettings.DefaultConfiguration();
-            var chosenDefault = PresetPopup("Project default", projectDefault, null);
+            var chosenDefault = PresetPopup(new GUIContent("Project default", "Used by every scene. Code can also switch with BRTSystem.SetConfig."), projectDefault, null);
             if (chosenDefault != null && chosenDefault != projectDefault)
             {
                 var settings = GetOrCreateSettings();
@@ -80,10 +79,6 @@ namespace BRT.Editor
                 Save(settings);
                 BRTSystem.SetDefaultConfig();
             }
-
-            EditorGUILayout.LabelField(" ",
-                "Used by every scene. Code can also switch with BRTSystem.SetConfig.",
-                EditorStyles.wordWrappedMiniLabel);
         }
 
         // The active configuration's settings: the asset outside Play mode, the live copy in Play mode.
@@ -102,12 +97,17 @@ namespace BRT.Editor
             bool modified = playing && source != null && ComputeHash(target) != ComputeHash(source);
 
             EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField("Active configuration", target.name + (modified ? " (modified)" : ""), EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Editing", target.name + (modified ? " (modified)" : ""), EditorStyles.boldLabel);
+            if (source != null && GUILayout.Button(new GUIContent("Select", "Select the configuration asset in the Project window"), EditorStyles.miniButton, GUILayout.Width(56)))
+            {
+                UnityEditor.Selection.activeObject = source;
+                EditorGUIUtility.PingObject(source);
+            }
             if (playing)
             {
                 using (new EditorGUI.DisabledScope(!modified))
                 {
-                    if (GUILayout.Button(new GUIContent("Revert", $"Discard changes made in Play mode and reload {source?.name}"), GUILayout.Width(70)))
+                    if (GUILayout.Button(new GUIContent("Revert", $"Discard changes made in Play mode and reload {source?.name}"), EditorStyles.miniButton, GUILayout.Width(56)))
                     {
                         BRTSystem.SetConfig(source, reset: true);
                         GUIUtility.ExitGUI();
@@ -123,7 +123,7 @@ namespace BRT.Editor
                     ? $"{target.name} is part of the installed BRT Unity package and can't be changed. Duplicate it into your project's Resources folder to edit it."
                     : $"Changes are saved to {target.name}. Nothing is loaded until Play mode.";
             EditorGUILayout.LabelField(note, EditorStyles.wordWrappedMiniLabel);
-            EditorGUILayout.Space(8);
+            EditorGUILayout.Space(6);
 
             if (_configEditor == null || _configEditor.target != target)
             {
@@ -142,7 +142,7 @@ namespace BRT.Editor
         }
 
         // Popup of the presets, with an optional first entry for "none" (returned as null).
-        private BRTConfiguration PresetPopup(string label, BRTConfiguration current, string noneLabel)
+        private BRTConfiguration PresetPopup(GUIContent label, BRTConfiguration current, string noneLabel)
         {
             var options = _presets.ToList();
             if (current != null && !options.Contains(current))
@@ -157,7 +157,7 @@ namespace BRT.Editor
             }
 
             int index = current != null ? options.IndexOf(current) + offset : (noneLabel != null ? 0 : -1);
-            int selected = EditorGUILayout.Popup(label, index, names.ToArray());
+            int selected = EditorGUILayout.Popup(label, index, names.Select(n => new GUIContent(n)).ToArray());
 
             if (selected == index || selected < 0)
                 return current;
