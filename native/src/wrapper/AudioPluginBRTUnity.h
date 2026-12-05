@@ -30,6 +30,9 @@ bool BRTCreateListener (const char* listenerID);
 
 UNITY_AUDIODSP_EXPORT_API
 bool BRTRemoveListener (const char* listenerID);
+/** Makes a listener the one heard, without rebuilding the graph. */
+UNITY_AUDIODSP_EXPORT_API
+bool BRTSetActiveListener (const char* listenerID);
 
 UNITY_AUDIODSP_EXPORT_API
 bool BRTCreateListenerModel (int type, const char* listenerModelId);
@@ -95,6 +98,12 @@ bool BRTConnectSoundSource (const char* soundSourceID, const char* listenerModel
 
 UNITY_AUDIODSP_EXPORT_API
 void BRTReconnectAllSoundSources();
+/**
+ * Restricts the listener models a source feeds: those of listenerID (empty or null for every
+ * listener), except the listener model IDs in excludedModelIDs, separated by newlines.
+ */
+UNITY_AUDIODSP_EXPORT_API
+void BRTSetSourceRouting (const char* soundSourceID, const char* listenerID, const char* excludedModelIDs);
 
 #ifdef __cplusplus
 }

@@ -131,10 +131,33 @@ bool BRTLibraryWrapper::createListener (const char* listenerID)
     if (auto newListener = brtManager.CreateListener<BRTBase::CListener> (listenerID))
     {
         std::atomic_store_explicit (&listener, newListener, std::memory_order_release);
+        updateAllListeners();
         return true;
     }
     
     return false;
+}
+
+bool BRTLibraryWrapper::setActiveListener (const char* listenerID)
+{
+    if (auto found = brtManager.GetListener (listenerID))
+    {
+        std::atomic_store_explicit (&listener, found, std::memory_order_release);
+        return true;
+    }
+    
+    BRT_Log (2, "BRT: No listener " + std::string (listenerID) + " to make active");
+    return false;
+}
+
+void BRTLibraryWrapper::updateAllListeners()
+{
+    auto next = std::make_shared<Listeners>();
+    for (const auto& id : brtManager.GetListenerIDs())
+        if (auto each = brtManager.GetListener (id))
+            next->push_back (each);
+    
+    std::atomic_store_explicit (&allListeners, std::shared_ptr<const Listeners> (std::move (next)), std::memory_order_release);
 }
 
 bool BRTLibraryWrapper::removeListener (const char* listenerID)
@@ -142,6 +165,7 @@ bool BRTLibraryWrapper::removeListener (const char* listenerID)
     const ScopedSetup guard (*this);
     
     auto success = brtManager.RemoveListener (listenerID);
+    updateAllListeners();
     
     if (brtManager.GetListenerIDs().size() == 0)
         std::atomic_store_explicit (&listener, std::shared_ptr<BRTBase::CListener>{}, std::memory_order_release);

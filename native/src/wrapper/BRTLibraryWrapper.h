@@ -9,6 +9,7 @@
 #include "Logging.h"
 #include "Parameters.h"
 #include "SpatializerRegistry.h"
+#include "SourceRouting.h"
 #include "IdPool.h"
 
 namespace BRTUnity
@@ -52,6 +53,8 @@ public:
     //==========================================================================
     bool createListener (const char* listenerID);
     bool removeListener (const char* listenerID);
+    /** Makes a listener the one heard. Every listener is processed; only this one is output. */
+    bool setActiveListener (const char* listenerID);
     
     template <typename ListenerModelType>
     bool createListenerModel (const char* listenerModelID);
@@ -90,13 +93,17 @@ public:
     {
         BRT_Log (0, "Attempt to reconnect sound source: " + soundSourceID);
         
+        const auto routing = SourceRouting::instance().get (soundSourceID);
+        
         // A listener model with environment models gets the source through each of them (each
         // renders its own paths, e.g. ISM early reflections and SDN); one without gets it directly.
+        // Models the source's routing leaves out don't get it at all.
         for (auto listenerModel : getListenerModels())
         {
             auto listenerModelID = listenerModel->GetModelID();
+            const bool feeds = routing.feeds (listenerModelID);
             
-            bool connectedToEnvironment = false;
+            bool hasEnvironments = false;
             
             for (auto environmentModel : getEnvironmentModels())
             {
@@ -105,18 +112,26 @@ public:
                 if (environmentModel->GetIDEntryPoint("listenerModelID")->GetData() == listenerModelID)
                 {
                     disconnectSoundSource (soundSourceID, environmentModelID);
-                    connectSoundSource (soundSourceID, environmentModelID);
+                    if (feeds)
+                        connectSoundSource (soundSourceID, environmentModelID);
                     
-                    connectedToEnvironment = true;
+                    hasEnvironments = true;
                 }
             }
             
-            if (connectedToEnvironment)
-                continue;
-            
             disconnectSoundSource (soundSourceID, listenerModelID);
-            connectSoundSource (soundSourceID, listenerModelID);
+            if (feeds && ! hasEnvironments)
+                connectSoundSource (soundSourceID, listenerModelID);
         }
+    }
+    
+    /** Sets which listener models a source feeds (see SourceRouting) and reconnects it. */
+    void setSourceRouting (std::string soundSourceID, SourceRouting::Routing routing)
+    {
+        SourceRouting::instance().set (soundSourceID, std::move (routing));
+        
+        if (brtManager.GetSoundSource (soundSourceID))
+            autoConnectSoundSource (soundSourceID);
     }
     
     //==========================================================================
@@ -138,10 +153,12 @@ public:
         applyEnvironmentModelParameters (modelId, p);
     }
     
+    /** Every listener is at Unity's AudioListener, so switching the heard one keeps the scene in place. */
     void setListenerTransform (Common::CTransform newTransform)
     {
-        if (auto listener = getListener())
-            listener->SetListenerTransform (newTransform);
+        if (auto all = std::atomic_load_explicit (&allListeners, std::memory_order_acquire))
+            for (auto& each : *all)
+                each->SetListenerTransform (newTransform);
     }
     
 protected:
@@ -164,6 +181,11 @@ private:
     
     BRTBase::CBRTManager brtManager;
     std::shared_ptr<BRTBase::CListener> listener;
+    
+    // Every listener, for the audio thread (see setListenerTransform). Replaced, never modified.
+    using Listeners = std::vector<std::shared_ptr<BRTBase::CListener>>;
+    std::shared_ptr<const Listeners> allListeners = std::make_shared<const Listeners>();
+    void updateAllListeners();
     Common::CGlobalParameters globalParameters;
     
     int sampleRate, bufferSize;

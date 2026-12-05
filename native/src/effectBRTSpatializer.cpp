@@ -118,6 +118,8 @@ ReleaseCallback (UnityAudioEffectState* state)
             BRT_Log (0, "[effectBRTSpatializer] Deleted Spatializer Source " + std::to_string (data->sourceID));
         }
 
+        // IDs are reused, so a new source mustn't inherit this one's routing.
+        SourceRouting::instance().erase (std::to_string (data->sourceID));
         GlobalIdPool::instance().release (data->sourceID);
 
         delete data;

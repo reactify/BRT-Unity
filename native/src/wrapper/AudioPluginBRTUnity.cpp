@@ -41,6 +41,17 @@ bool BRTRemoveListener (const char* listenerID)
     return false;
 }
 
+bool BRTSetActiveListener (const char* listenerID)
+{
+    BRT_Log (0, "Setting active listener: " + std::string (listenerID));
+    
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        return brtInstance->setActiveListener (listenerID);
+    
+    BRT_Log (2, "[BRTSetActiveListener]: No BRTLibrary instance found");
+    return false;
+}
+
 bool BRTCreateListenerModel (int type, const char* listenerModelId)
 {
     BRT_Log (0, "Creating Listener Model: " +  std::string (listenerModelId) + " of type: " + std::to_string (type));
@@ -265,4 +276,33 @@ void BRTReconnectAllSoundSources()
         return brtInstance->reconnectAllSoundSources();
     
     BRT_Log (2, "[BRTReconnectAllSoundSources] No BRTLibrary instance found");
+}
+
+void BRTSetSourceRouting (const char* soundSourceID, const char* listenerID, const char* excludedModelIDs)
+{
+    if (soundSourceID == nullptr)
+        return;
+    
+    SourceRouting::Routing routing;
+    routing.listenerID = listenerID != nullptr ? listenerID : "";
+    
+    std::string excluded = excludedModelIDs != nullptr ? excludedModelIDs : "";
+    size_t start = 0;
+    while (start <= excluded.size())
+    {
+        size_t end = excluded.find ('\n', start);
+        if (end == std::string::npos)
+            end = excluded.size();
+        if (end > start)
+            routing.excludedModels.insert (excluded.substr (start, end - start));
+        start = end + 1;
+    }
+    
+    BRT_Log (0, "Routing sound source " + std::string (soundSourceID) + " to listener '" + routing.listenerID +
+                "', leaving out " + std::to_string (routing.excludedModels.size()) + " listener models");
+    
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        brtInstance->setSourceRouting (soundSourceID, std::move (routing));
+    else
+        SourceRouting::instance().set (soundSourceID, std::move (routing));
 }
