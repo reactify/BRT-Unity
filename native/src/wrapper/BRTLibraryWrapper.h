@@ -81,10 +81,11 @@ public:
         {
             auto idString = std::to_string (id);
                 
+            // A new source starts without directivity; SpatializerSource sets it again after a
+            // rebuild. An existing one keeps its own setting.
             if (! brtManager.GetSoundSource (idString))
                 createSoundSource (idString.c_str(), false);
             
-            setDirectivityEnabled (idString, state.enableDirectivity);
             autoConnectSoundSource (idString);
         };
     }
