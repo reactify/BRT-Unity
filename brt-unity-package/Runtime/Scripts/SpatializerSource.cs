@@ -68,8 +68,8 @@ namespace BRT
         public void SetDirectivity(string file) => SetDirectivity(new ResourceSelection(file));
 
         /// <summary>
-        /// Loads a directivity, using an alternative recorded at the output sample rate if one is
-        /// listed, otherwise resampling it (see BRTSystem.PlanResource).
+        /// Loads a directivity, using its version made for the output sample rate if there is one,
+        /// otherwise resampling it (see BRTSystem.PlanResource).
         /// </summary>
         public void SetDirectivity(ResourceSelection selection)
         {

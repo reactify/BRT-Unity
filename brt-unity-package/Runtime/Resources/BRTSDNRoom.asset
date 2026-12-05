@@ -12,49 +12,136 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ead9c0dd5aed840eaa70928f842b6964, type: 3}
   m_Name: BRTSDNRoom
   m_EditorClassIdentifier: 
-  listenerModels:
-  - modelID: Direct_Path
-    listenerID: Listener_0
-    HRTF:
-      file: 3DTI_HRTF_IRC1008_256s_48000Hz.sofa
-      alternatives: []
-    NFC:
-      file: NearFieldCompensation_ILD_1.5m_48Khz.sofa
-      alternatives:
-      - NearFieldCompensation_ILD_1.5m_44.1Khz.sofa
-      - NearFieldCompensation_ILD_1.5m_96Khz.sofa
-    HRTFResourceIndex: -1
-    NFCResourceIndex: -1
-    parameters:
-      type: 1
+  listeners:
+  - name: Listener
+    files:
+      HRTF:
+        file: 3DTI_HRTF_IRC1008_256s_48000Hz.sofa
+        matchOutputRate: 0
+        alternatives: []
+      nearFieldFilter:
+        file: NearFieldCompensation_ILD_1.5m_48Khz.sofa
+        matchOutputRate: 1
+        alternatives: []
+      BRIR:
+        file: 
+        matchOutputRate: 1
+        alternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+    paths:
+    - name: HRTF
+      model: 0
       enabled: 1
-      gain: 0.5
-      spatializationEnabled: 1
-      interpolationEnabled: 1
-      itdSimulationEnabled: 1
-      nearFieldEffectEnabled: 1
-      parallaxCorrectionEnabled: 1
-      distanceAttenuationEnabled: 1
-  listenerEnvironmentModels:
-  - modelID: Reverb_Path
-    listenerID: Listener_0
-    BRIR:
-      file: BRIR_Library_48000Hz.sofa
-      alternatives: []
-    BRIRResourceIndex: -1
-    parameters:
-      type: 3
-      enabled: 0
       gain: 1
-      spatializationEnabled: 1
-      interpolationEnabled: 1
-      itdSimulationEnabled: 1
-      nearFieldEffectEnabled: 1
-      parallaxCorrectionEnabled: 1
-      distanceAttenuationEnabled: 1
+      spatialization: 1
+      interpolation: 1
+      distanceAttenuation: 1
+      nearField: 1
+      itd: 1
+      parallaxCorrection: 1
+      fileOverrides:
+        HRTF:
+          file: 
+          matchOutputRate: 1
+          alternatives: []
+        nearFieldFilter:
+          file: 
+          matchOutputRate: 1
+          alternatives: []
+        BRIR:
+          file: 
+          matchOutputRate: 1
+          alternatives: []
+          window:
+            fadeInMs: 0
+            fadeInRampMs: 0
+            fadeOutMs: 0
+            fadeOutRampMs: 0
+      environments:
+      - name: SDN room
+        type: 2
+        enabled: 1
+        gain: 1
+        directPath: 1
+        reverbPath: 1
+        propagationDelay: 1
+        distanceAttenuation: 1
+        distanceAttenuationDb: -6.0206
+        room: Room
+  activeListener: 
+  rooms:
+  - name: Room
+    size: {x: 7.56, y: 5.39, z: 2}
+    walls:
+    - absorption:
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+    - absorption:
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+    - absorption:
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+    - absorption:
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+    - absorption:
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+    - absorption:
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+      - 0.3
+  listenerModels: []
+  listenerEnvironmentModels: []
   environmentModel:
-    modelID: Environment
-    listenerModelID: Direct_Path
+    modelID: 
+    listenerModelID: 
     parameters:
       type: 0
       enabled: 1
@@ -64,9 +151,9 @@ MonoBehaviour:
       propagationDelayEnabled: 1
       distanceAttenuationEnabled: 1
       distanceAttenuationFactor: -6.0206
-      roomLength: 7.56
-      roomWidth: 5.39
-      roomHeight: 2
+      roomLength: 1
+      roomWidth: 1
+      roomHeight: 1
       wallAbsorptionCoefficients:
       - 0
       - 0

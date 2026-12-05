@@ -1,0 +1,138 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ead9c0dd5aed840eaa70928f842b6964, type: 3}
+  m_Name: BRTHRTFOnly
+  m_EditorClassIdentifier: 
+  listeners:
+  - name: Listener
+    files:
+      HRTF:
+        file: 3DTI_HRTF_IRC1008_256s_48000Hz.sofa
+        matchOutputRate: 0
+        alternatives: []
+      nearFieldFilter:
+        file: NearFieldCompensation_ILD_1.5m_48Khz.sofa
+        matchOutputRate: 1
+        alternatives: []
+      BRIR:
+        file: 
+        matchOutputRate: 1
+        alternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+    paths:
+    - name: HRTF
+      model: 0
+      enabled: 1
+      gain: 1
+      spatialization: 1
+      interpolation: 1
+      distanceAttenuation: 1
+      nearField: 1
+      itd: 1
+      parallaxCorrection: 1
+      fileOverrides:
+        HRTF:
+          file: 
+          matchOutputRate: 1
+          alternatives: []
+        nearFieldFilter:
+          file: 
+          matchOutputRate: 1
+          alternatives: []
+        BRIR:
+          file: 
+          matchOutputRate: 1
+          alternatives: []
+          window:
+            fadeInMs: 0
+            fadeInRampMs: 0
+            fadeOutMs: 0
+            fadeOutRampMs: 0
+      environments: []
+  activeListener: 
+  rooms: []
+  listenerModels: []
+  listenerEnvironmentModels: []
+  environmentModel:
+    modelID: 
+    listenerModelID: 
+    parameters:
+      type: 0
+      enabled: 1
+      gain: 1
+      directPathEnabled: 1
+      reverbPathEnabled: 1
+      propagationDelayEnabled: 1
+      distanceAttenuationEnabled: 1
+      distanceAttenuationFactor: -6.0206
+      roomLength: 1
+      roomWidth: 1
+      roomHeight: 1
+      wallAbsorptionCoefficients:
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0

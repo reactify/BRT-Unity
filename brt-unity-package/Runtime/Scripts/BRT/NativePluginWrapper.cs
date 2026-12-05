@@ -97,6 +97,22 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern bool BRTSpatializerLoadBRIR(string filePath);
 
+        // Loading files into listener models: each is loaded into the model given by ID, and models
+        // using the same file share one copy (see the native ResourceCache).
+
+        [DllImport(DLL_NAME)]
+        public static extern bool BRTLoadHRTF(string listenerModelID, string hrtfFile);
+
+        [DllImport(DLL_NAME)]
+        public static extern bool BRTLoadNearFieldCompensationFilter(string listenerModelID, string nfcFile);
+
+        [DllImport(DLL_NAME)]
+        internal static extern bool BRTLoadBRIR(string listenerModelID, string brirFile, ref NativeBRIRWindow window);
+
+        /// <summary>Frees loaded files no listener model uses any more.</summary>
+        [DllImport(DLL_NAME)]
+        public static extern void BRTTrimResourceCache();
+
         /// <summary>Describes a SOFA file's data. info.sampleRate is -1 if the file can't be read.</summary>
         [DllImport(DLL_NAME)]
         public static extern void BRTGetSofaInfo(string sofaFile, out SofaInfo info);

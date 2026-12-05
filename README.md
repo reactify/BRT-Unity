@@ -35,27 +35,28 @@ After adding the package to a Unity project, the sample can be imported from Pac
 
 The imported sample can then be opened from the project’s `Assets/Samples` directory.
 
-## Choosing a configuration
+## Configurations
 
-Open **BRT > Spatializer** and choose the **Project default** configuration. The choice is saved in `Assets/Resources/BRTSettings.asset`, so builds use it too. Without it, BRT uses `BRTDefault`.
+A configuration (**Create > BRT > Configuration**) describes what BRT builds:
 
-Code can switch at any time with `BRTSystem.SetConfig(configuration, reset: true)`.
+- **Listeners**: all are built; you hear the **active** one.
+- **Paths**: each listener sums its paths. A path renders every source with an HRTF or a BRIR, directly or through ambisonics, and has its own options (near field, ITD, gain and so on). Paths use their listener's files unless they have their own.
+- **Environments**: free field, SDN or ISM, on HRTF paths only. They add a room's reflections.
+- **Rooms**: shoebox rooms with absorption per surface, used by SDN and ISM environments.
 
-Outside Play mode, the window edits the configuration asset itself and loads nothing. In Play mode it edits a live copy: changes apply immediately, reloading only the resources that changed, and **Revert** goes back to the asset.
+The package includes three configurations:
+
+| Configuration | Setup |
+| --- | --- |
+| `BRTHRTFOnly` | One HRTF path. |
+| `BRTSDNRoom` | One HRTF path with an SDN room. |
+| `BRTDefault` | An HRTF path for the direct sound and a BRIR path for the room. |
+
+Choose the project's configuration in **BRT > Spatializer**. In Play mode, changes there apply immediately. From code, use `BRTSystem.SetConfig(configuration)`.
 
 ## Sample rates
 
-Unity processes audio at the output device's sample rate, so BRT runs at whatever rate the player's device uses. If the output device or its sample rate changes, the graph is rebuilt and its resources are loaded again.
-
-In a configuration, each resource (HRTF, near-field compensation filter, BRIR) is a selected SOFA file plus optional alternatives: the same data recorded at other sample rates. Sample rates are read from the files themselves. When a resource is loaded:
-
-- If the selected file is recorded at the output sample rate, it's used as it is.
-- Otherwise, if one of its alternatives is recorded at the output rate, that alternative is used.
-- Otherwise HRTFs, BRIRs and directivities are resampled to the output rate while loading. Near-field compensation filters can't be resampled, so near-field compensation is switched off and a warning is logged.
-
-List as alternatives only files that really are the same data. The configuration Inspector compares each alternative with the selected file and warns if, for example, it's louder or has different measurements. It also shows how each resource will be used at the current output rate. At runtime, `BRTSystem.GetResourceStatus` and the `BRTSystem.ResourceStatusChanged` event report which file was loaded and how.
-
-The bundled configurations list alternatives only for the near-field compensation filter, so their HRTF and BRIR are always the selected 48 kHz recordings. The bundled 96 kHz BRIRs, for example, are about 6 dB louder than their 48 kHz versions.
+Files whose names differ only in the sample rate (`Foo_44100Hz.sofa`, `Foo_48000Hz.sofa`) are versions of the same data. By default, the version matching the output rate is used; otherwise the file is resampled.
 
 ## Building from source
 

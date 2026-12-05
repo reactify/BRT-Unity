@@ -15,7 +15,8 @@ public enum BRTResourceType
 
 /// <summary>
 /// Lists the SOFA files bundled under Resources/Data (stored with a .bytes extension).
-/// Configurations select a specific file, with optional alternatives at other sample rates
+/// Files whose names differ only in the sample rate ("Foo_44100Hz.sofa", "Foo_48000Hz.sofa") are
+/// versions of the same data; configurations select one and use the version for the output rate
 /// (see BRT.ResourceSelection and BRT.BRTSystem.PlanResource).
 /// </summary>
 public static class BRTResourceCatalog
@@ -96,8 +97,8 @@ public static class BRTResourceCatalog
 
     /// <summary>
     /// Other files in the same folder whose names differ from <paramref name="file"/> only in the
-    /// sample rate (e.g. "Foo_44100Hz.sofa" for "Foo_48000Hz.sofa"). Only used to suggest alternatives:
-    /// a matching name says nothing about whether the data matches, or about the file's real rate.
+    /// sample rate (e.g. "Foo_44100Hz.sofa" for "Foo_48000Hz.sofa"), taken to be the same data.
+    /// The name says nothing about the file's real rate, which is read from the file when it's used.
     /// </summary>
     public static IEnumerable<string> SameNameAtOtherRates(BRTResourceType type, string file)
     {
@@ -115,6 +116,25 @@ public static class BRTResourceCatalog
                 yield return other;
         }
     }
+
+    /// <summary>A file and its versions at other sample rates, sorted by the rate in their names.</summary>
+    public static string[] Versions(BRTResourceType type, string file) =>
+        new[] { file }.Concat(SameNameAtOtherRates(type, file))
+            .OrderBy(f => SplitSampleRate(f).sampleRate).ThenBy(f => f, StringComparer.Ordinal).ToArray();
+
+    /// <summary>
+    /// The files of a type grouped by data: one group per name without the sample rate, each
+    /// sorted by rate. Groups are sorted by name.
+    /// </summary>
+    public static List<(string name, string[] files)> Groups(BRTResourceType type) =>
+        Files(type)
+            .GroupBy(f => SplitSampleRate(f).sampleRate == 0 ? (GroupName(f), f) : (GroupName(f), null))
+            .OrderBy(g => g.Key.Item1, StringComparer.Ordinal)
+            .Select(g => (g.Key.Item1, g.OrderBy(f => SplitSampleRate(f).sampleRate).ThenBy(f => f, StringComparer.Ordinal).ToArray()))
+            .ToList();
+
+    /// <summary>A file's name without the sample rate and ".sofa": "Foo" for "Foo_48000Hz.sofa".</summary>
+    public static string GroupName(string file) => SplitSampleRate(file).stem;
 
     /// <summary>
     /// Configurations used to store an index into the alphabetical list of files in a

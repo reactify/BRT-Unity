@@ -12,7 +12,7 @@ namespace BRT
         NotSelected,
         /// <summary>The selected file is recorded at the output rate and used as it is.</summary>
         AsMeasured,
-        /// <summary>A listed alternative recorded at the output rate is used instead of the selected file.</summary>
+        /// <summary>Another version of the selected file, made for the output rate, is used instead.</summary>
         Alternative,
         /// <summary>The selected file is resampled to the output rate while loading.</summary>
         Resampled,
@@ -26,9 +26,11 @@ namespace BRT
     public struct ResourceStatus
     {
         public BRTResourceType type;
+        /// <summary>The listener model (path) it's loaded into, as "listener/path". Null for directivity.</summary>
+        public string modelID;
         /// <summary>The file selected in the configuration.</summary>
         public string selectedFile;
-        /// <summary>The file that is (or would be) loaded: the selected file or an alternative. Null if none.</summary>
+        /// <summary>The file that is (or would be) loaded: the selected file or another version of it. Null if none.</summary>
         public string usedFile;
         /// <summary>Sample rate of usedFile before any resampling, or -1 if unknown.</summary>
         public int fileSampleRate;
@@ -41,8 +43,6 @@ namespace BRT
 
     public static class BRTSystem
     {
-        private static bool _listenerCreated;
-
         private static bool _initialized;
 
         private static BRTConfiguration _activeConfig;
@@ -74,11 +74,22 @@ namespace BRT
         public static event Action<ResourceStatus> ResourceStatusChanged;
 
         /// <summary>
-        /// How the active configuration's HRTF, NFC filter or BRIR is used, as of the last time it was
+        /// How a path's HRTF, near-field compensation filter or BRIR is used, as of the last time it was
         /// loaded. Directivity is per source: see SpatializerSource.DirectivityStatus.
         /// </summary>
-        public static ResourceStatus GetResourceStatus(BRTResourceType type) =>
-            _statuses.TryGetValue(type, out var status) ? status : new ResourceStatus { type = type, use = ResourceUse.NotSelected };
+        public static ResourceStatus GetResourceStatus(string listener, string path, BRTResourceType type) =>
+            _statuses.TryGetValue((ModelID(listener, path), type), out var status)
+                ? status
+                : new ResourceStatus { type = type, modelID = ModelID(listener, path), use = ResourceUse.NotSelected };
+
+        /// <summary>The status of every file loaded into the active configuration's paths.</summary>
+        public static IEnumerable<ResourceStatus> ResourceStatuses => _statuses.Values;
+
+        /// <summary>BRT's ID for a path's listener model.</summary>
+        public static string ModelID(string listener, string path) => $"{listener}/{path}";
+
+        /// <summary>BRT's ID for one of a path's environment models.</summary>
+        public static string EnvironmentID(string listener, string path, string environment) => $"{listener}/{path}/{environment}";
 
         public static void Initialize(BRTConfiguration config = null)
         {
@@ -147,9 +158,10 @@ namespace BRT
             _activeConfig = UnityEngine.Object.Instantiate(config);
             _activeConfig.name = config.name;
 
-            if (_activeConfig.MigrateLegacyResourceIndices())
-                Logger.LogWarning($"Configuration '{config.name}' stores resources by index (older format). " +
-                                  "Select it in the Inspector to convert it to file names, then save.");
+            bool oldModels = _activeConfig.HasOldModels;
+            if (_activeConfig.Upgrade() && oldModels)
+                Logger.LogWarning($"Configuration '{config.name}' is in an older format. " +
+                                  "Select it in the Inspector to convert it, then save.");
 
             if (reset)
             {
@@ -180,15 +192,22 @@ namespace BRT
         private static bool CanUsePlugin => Application.isPlaying;
 
         // Identifies the listeners and models a configuration creates, which only a rebuild can change.
+        // The active listener is part of it, as the plugin outputs the listener created last.
         private static string Structure(BRTConfiguration config)
         {
-            var listeners = (config.listenerModels ?? new List<ListenerModel>())
-                .Select(m => $"{m?.modelID}/{m?.listenerID}/{(int?)m?.parameters.type}");
-            var environments = (config.listenerEnvironmentModels ?? new List<ListenerEnvironmentModel>())
-                .Select(m => $"{m?.modelID}/{m?.listenerID}/{(int?)m?.parameters.type}");
-            var environment = config.environmentModel;
-            return string.Join("|", listeners) + "#" + string.Join("|", environments) + "#" +
-                   $"{environment?.modelID}/{environment?.listenerModelID}/{(int?)environment?.parameters.type}";
+            var parts = new List<string> { config.ActiveListener?.name };
+            foreach (var listener in config.listeners ?? new List<ListenerConfiguration>())
+            {
+                parts.Add("L:" + listener?.name);
+                foreach (var path in listener?.paths ?? new List<RenderPath>())
+                {
+                    parts.Add($"P:{path?.name}:{(int?)path?.model}");
+                    if (path != null && path.UsesHRTF)
+                        foreach (var environment in path.environments ?? new List<PathEnvironment>())
+                            parts.Add($"E:{environment?.name}:{(int?)environment?.type}");
+                }
+            }
+            return string.Join("|", parts);
         }
 
         /// <summary>
@@ -212,9 +231,19 @@ namespace BRT
             }
 
             NativePluginWrapper.BRTClearGraph();
-            _listenerCreated = false;
             _statuses.Clear();
+            _loaded.Clear();
 
+            foreach (var problem in Validate(_activeConfig))
+            {
+                string message = $"Configuration '{_activeConfig.name}': {problem.message}";
+                if (problem.severity == ProblemSeverity.Error)
+                    Logger.LogError(message);
+                else
+                    Logger.LogWarning(message);
+            }
+
+            CreateGraph();
             ApplyRuntimeConfig();
 
             GraphRebuilt?.Invoke();
@@ -231,8 +260,144 @@ namespace BRT
         }
 
         // --------------------------------------------------------------------
-        // Runtime application
+        // Graph
         // --------------------------------------------------------------------
+
+        // Valid listeners, paths and environments, skipping any whose name is empty or repeats an
+        // earlier one (Validate reports them).
+        private static IEnumerable<ListenerConfiguration> ValidListeners(BRTConfiguration config) =>
+            Unique(config.listeners, l => l.name);
+
+        private static IEnumerable<RenderPath> ValidPaths(ListenerConfiguration listener) =>
+            Unique(listener.paths, p => p.name);
+
+        private static IEnumerable<PathEnvironment> ValidEnvironments(RenderPath path) =>
+            path.UsesHRTF ? Unique(path.environments, e => e.name) : Enumerable.Empty<PathEnvironment>();
+
+        private static IEnumerable<T> Unique<T>(List<T> items, Func<T, string> name) where T : class
+        {
+            var seen = new HashSet<string>();
+            foreach (var item in items ?? new List<T>())
+                if (item != null && !string.IsNullOrEmpty(name(item)) && seen.Add(name(item)))
+                    yield return item;
+        }
+
+        /// <summary>
+        /// Problems that stop part of a configuration from being built or working as expected, each
+        /// naming the listener, path, environment or room it concerns. For logs and the Inspector.
+        /// </summary>
+        public static List<ConfigurationProblem> Validate(BRTConfiguration config)
+        {
+            var problems = new List<ConfigurationProblem>();
+            if (config == null)
+                return problems;
+
+            void Add(ProblemSeverity severity, string message, string listener = null, string path = null, string environment = null, string room = null) =>
+                problems.Add(new ConfigurationProblem
+                {
+                    severity = severity, message = message,
+                    listener = listener, path = path, environment = environment, room = room
+                });
+
+            if (config.listeners == null || config.listeners.Count == 0)
+                Add(ProblemSeverity.Error, "There are no listeners, so nothing is rendered.");
+            if (!string.IsNullOrEmpty(config.activeListener) && config.FindListener(config.activeListener) == null)
+                Add(ProblemSeverity.Warning, $"The active listener '{config.activeListener}' doesn't exist; the first listener is used.");
+
+            CheckNames(config.listeners, l => l.name, "listener", (n, m) => Add(ProblemSeverity.Error, m, listener: n));
+            CheckNames(config.rooms, r => r.name, "room", (n, m) => Add(ProblemSeverity.Error, m, room: n));
+
+            foreach (var listener in config.listeners ?? new List<ListenerConfiguration>())
+            {
+                if (listener == null) continue;
+                string l = listener.name;
+                CheckNames(listener.paths, p => p.name, $"path in listener '{l}'", (n, m) => Add(ProblemSeverity.Error, m, l, n));
+
+                foreach (var path in listener.paths ?? new List<RenderPath>())
+                {
+                    if (path == null) continue;
+                    string p = path.name;
+                    string where = $"Path '{l}/{p}'";
+
+                    if (path.UsesHRTF && IsEmpty(path.HRTF(listener)))
+                        Add(ProblemSeverity.Error, $"{where} has no HRTF, so it's silent.", l, p);
+                    if (path.UsesBRIR && IsEmpty(path.BRIR(listener)))
+                        Add(ProblemSeverity.Error, $"{where} has no BRIR, so it's silent.", l, p);
+                    if (path.UsesHRTF && path.nearField && IsEmpty(path.NearFieldFilter(listener)))
+                        Add(ProblemSeverity.Warning, $"{where} has near field on but no near-field filter, so near field is off.", l, p);
+
+                    if (!path.UsesHRTF)
+                    {
+                        if (path.environments?.Count > 0)
+                            Add(ProblemSeverity.Warning, $"{where}: only HRTF paths can have environments; its environments are ignored.", l, p);
+                        continue;
+                    }
+
+                    CheckNames(path.environments, e => e.name, $"environment in path '{l}/{p}'", (n, m) => Add(ProblemSeverity.Error, m, l, p, n));
+                    foreach (var environment in path.environments ?? new List<PathEnvironment>())
+                        if (environment != null && environment.UsesRoom && config.FindRoom(environment.room) == null)
+                            Add(ProblemSeverity.Error, $"{where}: environment '{environment.name}' needs a room; " +
+                                (string.IsNullOrEmpty(environment.room) ? "none is chosen." : $"'{environment.room}' doesn't exist."),
+                                l, p, environment.name);
+
+                    if (path.environments?.Count(e => e != null && e.enabled && e.directPath) > 1)
+                        Add(ProblemSeverity.Warning, $"{where}: more than one environment renders the direct sound, so it's heard several times.", l, p);
+                }
+            }
+
+            return problems;
+        }
+
+        private static bool IsEmpty(ResourceSelection selection) => selection == null || selection.IsEmpty;
+
+        // Reports items with no name, a '/' in their name, or the name of an earlier item, as (name, message).
+        private static void CheckNames<T>(List<T> items, Func<T, string> name, string what, Action<string, string> report) where T : class
+        {
+            var seen = new HashSet<string>();
+            foreach (var item in items ?? new List<T>())
+            {
+                if (item == null) continue;
+                string n = name(item);
+                if (string.IsNullOrEmpty(n))
+                    report(n, $"A {what} has no name and is ignored.");
+                else if (n.Contains("/"))
+                    report(n, $"The {what} name '{n}' contains '/', which BRT IDs use as a separator.");
+                else if (!seen.Add(n))
+                    report(n, $"There's more than one {what} named '{n}'; only the first is used.");
+            }
+        }
+
+        // Creates the listeners, their listener models (paths) and environment models. The plugin
+        // outputs the listener created last, so the active listener is created last.
+        private static void CreateGraph()
+        {
+            var active = _activeConfig.ActiveListener;
+            var listeners = ValidListeners(_activeConfig).OrderBy(l => l == active ? 1 : 0);
+
+            foreach (var listener in listeners)
+            {
+                NativePluginWrapper.BRTCreateListener(listener.name);
+
+                foreach (var path in ValidPaths(listener))
+                {
+                    string modelID = ModelID(listener.name, path.name);
+                    NativePluginWrapper.BRTCreateListenerModel((int)path.model, modelID);
+                    NativePluginWrapper.BRTConnectListenerModel(modelID, listener.name);
+
+                    foreach (var environment in ValidEnvironments(path))
+                    {
+                        string environmentID = EnvironmentID(listener.name, path.name, environment.name);
+                        NativePluginWrapper.BRTCreateEnvironmentModel((int)environment.type, environmentID);
+                        NativePluginWrapper.BRTConnectEnvironmentModel(environmentID, modelID);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Loads each path's files (skipping those already loaded), applies every path's and
+        /// environment's settings, and reconnects the sound sources.
+        /// </summary>
         public static void ApplyRuntimeConfig()
         {
             if (!CanUsePlugin)
@@ -246,72 +411,53 @@ namespace BRT
 
             Logger.LogInfo($"Applying config: {_activeConfig.name}");
 
-            var listenerModel = _activeConfig.listenerModels?[0];
-            var listenerEnvironmentModel = _activeConfig.listenerEnvironmentModels?[0];
-            var environmentModel = _activeConfig.environmentModel;
-
-            if (listenerModel == null || listenerEnvironmentModel == null)
+            foreach (var listener in ValidListeners(_activeConfig))
             {
-                Logger.LogError("Invalid configuration");
-                return;
+                foreach (var path in ValidPaths(listener))
+                {
+                    string modelID = ModelID(listener.name, path.name);
+                    bool nearFieldAvailable = false;
+
+                    if (path.UsesHRTF)
+                    {
+                        LoadResource(BRTResourceType.HRTF, path.HRTF(listener), modelID,
+                            file => NativePluginWrapper.BRTLoadHRTF(modelID, file));
+
+                        // Near-field compensation needs a filter at the output rate; without one it's off.
+                        if (path.nearField)
+                            nearFieldAvailable = LoadResource(BRTResourceType.NFC, path.NearFieldFilter(listener), modelID,
+                                file => NativePluginWrapper.BRTLoadNearFieldCompensationFilter(modelID, file)).IsLoaded;
+                        else
+                            Forget(modelID, BRTResourceType.NFC);
+                    }
+                    else
+                    {
+                        var brir = path.BRIR(listener);
+                        var window = brir?.window.ToNative() ?? default;
+                        LoadResource(BRTResourceType.BRIR, brir, modelID,
+                            file => NativePluginWrapper.BRTLoadBRIR(modelID, file, ref window),
+                            variant: brir != null ? WindowKey(brir.window) : "");
+                    }
+
+                    var parameters = path.ToNative(nearFieldAvailable);
+                    NativePluginWrapper.BRTSetListenerModelParameters(modelID, ref parameters);
+
+                    foreach (var environment in ValidEnvironments(path))
+                    {
+                        var environmentParameters = environment.ToNative(_activeConfig.FindRoom(environment.room));
+                        NativePluginWrapper.BRTSetEnvironmentModelParameters(
+                            EnvironmentID(listener.name, path.name, environment.name), ref environmentParameters);
+                    }
+                }
             }
-
-            // Only create listener once
-            if (!_listenerCreated)
-            {
-                SetupListenerAndEnvironmentModels();
-                _listenerCreated = true;
-            }
-
-            // Always safe to update these
-            SetHRTF(listenerModel.HRTF);
-            SetNFC(listenerModel.NFC);
-            SetBRIR(listenerEnvironmentModel.BRIR);
-
-            ApplyListenerModelParameters();
-            NativePluginWrapper.BRTSetListenerModelParameters(listenerEnvironmentModel.modelID, ref listenerEnvironmentModel.parameters);
-            NativePluginWrapper.BRTSetEnvironmentModelParameters(environmentModel.modelID, ref environmentModel.parameters);
 
             NativePluginWrapper.BRTReconnectAllSoundSources();
+
+            // Free loaded files no path uses any more
+            NativePluginWrapper.BRTTrimResourceCache();
         }
 
-        // --------------------------------------------------------------------
-        // Listener setup
-        // --------------------------------------------------------------------
-
-        private static void SetupListenerAndEnvironmentModels()
-        {
-            var listenerModel = _activeConfig.listenerModels?[0];
-            var listenerEnvironmentModel = _activeConfig.listenerEnvironmentModels?[0];
-            var environmentModel = _activeConfig.environmentModel;
-            
-            NativePluginWrapper.BRTCreateListener(listenerModel.listenerID);
-
-            if (listenerModel != null)
-            {
-                var modelType = (int)listenerModel.parameters.type;
-                NativePluginWrapper.BRTCreateListenerModel(modelType, listenerModel.modelID);
-                NativePluginWrapper.BRTConnectListenerModel(
-                    listenerModel.modelID,
-                    listenerModel.listenerID);
-            }
-
-            if (listenerEnvironmentModel != null)
-            {
-                var modelType = (int)listenerEnvironmentModel.parameters.type;
-                NativePluginWrapper.BRTCreateListenerModel(modelType, listenerEnvironmentModel.modelID);
-                NativePluginWrapper.BRTConnectListenerModel(
-                    listenerEnvironmentModel.modelID,
-                    listenerEnvironmentModel.listenerID);
-            }
-
-            if (environmentModel != null)
-            {
-                var modelType = (int)environmentModel.parameters.type;
-                NativePluginWrapper.BRTCreateEnvironmentModel(modelType, environmentModel.modelID);
-                NativePluginWrapper.BRTConnectEnvironmentModel(environmentModel.modelID, environmentModel.listenerModelID);
-            }
-        }
+        private static string WindowKey(BRIRWindow w) => $"{w.fadeInMs}/{w.fadeInRampMs}/{w.fadeOutMs}/{w.fadeOutRampMs}";
 
         // --------------------------------------------------------------------
         // Resources
@@ -320,74 +466,23 @@ namespace BRT
         // Resources are SOFA files in Resources/Data (see BRTResourceCatalog). Each is loaded at the
         // current output sample rate, as PlanResource decides.
 
-        private static readonly Dictionary<BRTResourceType, ResourceStatus> _statuses = new();
+        private static readonly Dictionary<(string modelID, BRTResourceType type), ResourceStatus> _statuses = new();
 
-        public static void SetHRTF(ResourceSelection selection)
+        // What each path has loaded: file, output rate and, for BRIRs, window
+        private static readonly Dictionary<(string modelID, BRTResourceType type), string> _loaded = new();
+
+        private static void Forget(string modelID, BRTResourceType type)
         {
-            var model = _activeConfig?.listenerModels?[0];
-            if (model == null) return;
-
-            model.HRTF = selection ?? new ResourceSelection();
-            LoadResource(BRTResourceType.HRTF, model.HRTF, NativePluginWrapper.BRTSpatializerLoadHRTF);
-        }
-
-        public static void SetNFC(ResourceSelection selection)
-        {
-            var model = _activeConfig?.listenerModels?[0];
-            if (model == null) return;
-
-            model.NFC = selection ?? new ResourceSelection();
-            LoadResource(BRTResourceType.NFC, model.NFC, NativePluginWrapper.BRTSpatializerLoadNearFieldCompensationFilter);
-
-            // Near-field compensation is switched off while no usable filter is loaded.
-            ApplyListenerModelParameters();
-        }
-
-        public static void SetBRIR(ResourceSelection selection)
-        {
-            var env = _activeConfig?.listenerEnvironmentModels?[0];
-            if (env == null) return;
-
-            env.BRIR = selection ?? new ResourceSelection();
-            LoadResource(BRTResourceType.BRIR, env.BRIR, NativePluginWrapper.BRTSpatializerLoadBRIR);
-        }
-
-        /// <summary>Selects a file with no alternatives.</summary>
-        public static void SetHRTF(string file) => SetHRTF(new ResourceSelection(file));
-
-        /// <summary>Selects a file with no alternatives.</summary>
-        public static void SetNFC(string file) => SetNFC(new ResourceSelection(file));
-
-        /// <summary>Selects a file with no alternatives.</summary>
-        public static void SetBRIR(string file) => SetBRIR(new ResourceSelection(file));
-
-        /// <summary>Selects a resource by its index in BRTResourceCatalog.HRTF.</summary>
-        public static void SetHRTF(int index) => SetHRTF(BRTResourceCatalog.GetHRTF(index));
-
-        /// <summary>Selects a resource by its index in BRTResourceCatalog.NFC.</summary>
-        public static void SetNFC(int index) => SetNFC(BRTResourceCatalog.GetNFC(index));
-
-        /// <summary>Selects a resource by its index in BRTResourceCatalog.BRIR.</summary>
-        public static void SetBRIR(int index) => SetBRIR(BRTResourceCatalog.GetBRIR(index));
-
-        private static void ApplyListenerModelParameters()
-        {
-            var model = _activeConfig?.listenerModels?[0];
-            if (model == null) return;
-
-            var parameters = model.parameters;
-            var nfc = GetResourceStatus(BRTResourceType.NFC);
-            if (parameters.nearFieldEffectEnabled && (nfc.use == ResourceUse.Off || nfc.use == ResourceUse.Failed))
-                parameters.nearFieldEffectEnabled = false;
-
-            NativePluginWrapper.BRTSetListenerModelParameters(model.modelID, ref parameters);
+            _statuses.Remove((modelID, type));
+            _loaded.Remove((modelID, type));
         }
 
         /// <summary>
         /// Works out which file a resource uses at <paramref name="outputSampleRate"/>, without loading it:
         /// <list type="bullet">
         /// <item>the selected file, if it's recorded at that rate;</item>
-        /// <item>otherwise the first listed alternative that is;</item>
+        /// <item>otherwise the first listed alternative that is, then, with matchOutputRate, the first
+        /// file whose name differs only in the sample rate that is;</item>
         /// <item>otherwise the selected file, resampled. NFC filters can't be resampled, so they're Off instead.</item>
         /// </list>
         /// Sample rates are read from the files themselves.
@@ -415,7 +510,7 @@ namespace BRT
 
             var info = GetResourceInfo(type, file);
             if (!info.IsValid)
-                return Fail(ref status, $"Could not read '{file}'.");
+                return Fail(ref status, WhyUnreadable(type, file));
 
             bool expectFIR = type != BRTResourceType.NFC;
             if ((info.isFIR != 0) != expectFIR)
@@ -433,7 +528,13 @@ namespace BRT
                 return status;
             }
 
-            foreach (var alternative in selection.alternatives ?? new List<string>())
+            var others = (selection.alternatives ?? new List<string>()).AsEnumerable();
+            if (selection.matchOutputRate)
+                // Only those named for the output rate, so files that won't be used aren't extracted to be read.
+                others = others.Concat(BRTResourceCatalog.SameNameAtOtherRates(type, file)
+                    .Where(f => BRTResourceCatalog.SplitSampleRate(f).sampleRate == outputSampleRate));
+
+            foreach (var alternative in others)
             {
                 if (string.IsNullOrEmpty(alternative) || !BRTResourceCatalog.Contains(type, alternative))
                     continue;
@@ -443,7 +544,7 @@ namespace BRT
                     status.use = ResourceUse.Alternative;
                     status.usedFile = alternative;
                     status.fileSampleRate = outputSampleRate;
-                    status.message = $"{file} is {Hz(info.sampleRate)}, so its alternative {alternative} ({Hz(outputSampleRate)}) is used.";
+                    status.message = $"{alternative} is used: it's the version of {file} made for {Hz(outputSampleRate)}.";
                     return status;
                 }
             }
@@ -454,7 +555,9 @@ namespace BRT
                 status.usedFile = null;
                 status.message = $"{file} is {Hz(info.sampleRate)} but the output is {Hz(outputSampleRate)}. " +
                                  "Near-field compensation filters can't be resampled, so near-field compensation is off. " +
-                                 $"List a filter made for {Hz(outputSampleRate)} as an alternative.";
+                                 (selection.matchOutputRate
+                                     ? $"Add a version made for {Hz(outputSampleRate)}, named like {file} but with that rate."
+                                     : $"Choose a filter made for {Hz(outputSampleRate)}, or match the output rate.");
                 return status;
             }
 
@@ -464,9 +567,18 @@ namespace BRT
         }
 
         /// <summary>Plans, extracts and loads a resource at the current output rate, and reports its status.</summary>
-        internal static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, Func<string, bool> load)
+        internal static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, Func<string, bool> load) =>
+            LoadResource(type, selection, null, load);
+
+        /// <summary>
+        /// Plans, extracts and loads a resource into a path at the current output rate, and reports
+        /// its status. Skips loading if the path already has the same file loaded the same way.
+        /// </summary>
+        private static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, string modelID,
+            Func<string, bool> load, string variant = "")
         {
             var status = PlanResource(type, selection, AudioSettings.outputSampleRate);
+            status.modelID = modelID;
 
             // Outside Play mode there is nothing to load into; the plan is what will happen.
             if (!CanUsePlugin)
@@ -474,11 +586,12 @@ namespace BRT
 
             // Unchanged since the last load (e.g. ApplyChanges after an edit to something else): keep it,
             // without loading or logging again. Failed loads are retried.
-            if (type != BRTResourceType.Directivity && _statuses.TryGetValue(type, out var previous) &&
-                previous.usedFile == status.usedFile && previous.outputSampleRate == status.outputSampleRate &&
-                (previous.IsLoaded || previous.use == status.use))
+            var key = (modelID, type);
+            string loaded = $"{status.usedFile}|{status.outputSampleRate}|{variant}";
+            if (modelID != null && _statuses.TryGetValue(key, out var previous) && _loaded.TryGetValue(key, out var previousLoaded) &&
+                previousLoaded == loaded && (previous.IsLoaded || previous.use == status.use))
             {
-                _statuses[type] = status;
+                _statuses[key] = status;
                 return status;
             }
 
@@ -490,16 +603,25 @@ namespace BRT
                     Fail(ref status, $"The plugin failed to load '{status.usedFile}'.");
             }
 
+            string label = modelID != null ? $"{modelID} {type}" : type.ToString();
             switch (status.use)
             {
-                case ResourceUse.NotSelected: break;
-                case ResourceUse.Off: Logger.LogWarning($"{type}: {status.message}"); break;
-                case ResourceUse.Failed: Logger.LogError($"{type}: {status.message}"); break;
-                default: Logger.LogInfo($"{type}: {status.message}"); break;
+                case ResourceUse.NotSelected:
+                    if (modelID != null && type == BRTResourceType.NFC)
+                        Logger.LogWarning($"{label}: no file is selected, so near field is off.");
+                    else if (modelID != null)
+                        Logger.LogError($"{label}: no file is selected, so this path is silent.");
+                    break;
+                case ResourceUse.Off: Logger.LogWarning($"{label}: {status.message}"); break;
+                case ResourceUse.Failed: Logger.LogError($"{label}: {status.message}"); break;
+                default: Logger.LogInfo($"{label}: {status.message}"); break;
             }
 
-            if (type != BRTResourceType.Directivity)
-                _statuses[type] = status;
+            if (modelID != null)
+            {
+                _statuses[key] = status;
+                _loaded[key] = loaded;
+            }
             ResourceStatusChanged?.Invoke(status);
             return status;
         }
@@ -519,12 +641,23 @@ namespace BRT
                 try
                 {
                     NativePluginWrapper.BRTGetSofaInfo(fullPath, out info);
+                    _pluginUnavailable = null;
                 }
                 catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
                 {
                     // Native plugin missing, or older than the C# scripts: don't cache, it may appear later.
+                    _pluginUnavailable = e is DllNotFoundException
+                        ? "The BRT native plugin isn't loaded for this platform."
+                        : "The loaded BRT native plugin is older than the package's scripts. Restart Unity to load the current one.";
                     return new SofaInfo { sampleRate = -1 };
                 }
+
+                if (!info.IsValid)
+                    Unreadable[(type, file)] = "it isn't a SOFA file BRT can open.";
+            }
+            else
+            {
+                Unreadable[(type, file)] = "it couldn't be copied out of Resources.";
             }
 
             InfoCache[(type, file)] = info;
@@ -532,6 +665,21 @@ namespace BRT
         }
 
         private static readonly Dictionary<(BRTResourceType, string), SofaInfo> InfoCache = new();
+
+        // Why file information can't be read at all, if that's the case, and why it couldn't be read
+        // for particular files.
+        private static string _pluginUnavailable;
+        private static readonly Dictionary<(BRTResourceType, string), string> Unreadable = new();
+
+        // Why GetResourceInfo failed for a file in the catalog.
+        private static string WhyUnreadable(BRTResourceType type, string file)
+        {
+            if (_pluginUnavailable != null)
+                return $"Could not read '{file}': {_pluginUnavailable}";
+            return Unreadable.TryGetValue((type, file), out var reason)
+                ? $"Could not read '{file}': {reason}"
+                : $"Could not read '{file}'.";
+        }
 
         private static ResourceStatus Fail(ref ResourceStatus status, string message)
         {
@@ -559,7 +707,6 @@ namespace BRT
 
         private static void ClearState()
         {
-            _listenerCreated = false;
             _initialized = false;
         }
 

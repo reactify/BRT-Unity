@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using UnityEngine;
+
+namespace BRT
+{
+    /// <summary>
+    /// A listener: the data files its paths use, and the paths themselves. Each path is one BRT
+    /// listener model; sound sources feed every path, and the listener sums them.
+    /// </summary>
+    [Serializable]
+    public class ListenerConfiguration
+    {
+        /// <summary>Unique in the configuration. Also the BRT listener ID.</summary>
+        public string name = "Listener";
+
+        /// <summary>Files every path uses unless it overrides them.</summary>
+        public ListenerFiles files = new ListenerFiles();
+
+        public List<RenderPath> paths = new List<RenderPath>();
+
+        public RenderPath FindPath(string pathName) => paths?.Find(p => p != null && p.name == pathName);
+    }
+
+    /// <summary>The HRTF, near-field compensation filter and BRIR a listener's paths use.</summary>
+    [Serializable]
+    public class ListenerFiles
+    {
+        /// <summary>Used by HRTF paths.</summary>
+        public ResourceSelection HRTF = new ResourceSelection();
+
+        /// <summary>Used by HRTF paths with near field on.</summary>
+        public ResourceSelection nearFieldFilter = new ResourceSelection();
+
+        /// <summary>Used by BRIR paths.</summary>
+        public BRIRSelection BRIR = new BRIRSelection();
+    }
+
+    /// <summary>A BRIR file, with fades applied when it's loaded (see BRIRWindow).</summary>
+    [Serializable]
+    public class BRIRSelection : ResourceSelection
+    {
+        public BRIRWindow window;
+
+        public BRIRSelection() { }
+
+        public BRIRSelection(string file) : base(file) { }
+    }
+
+    /// <summary>
+    /// Fades applied to a BRIR when it's loaded. Each is centred on its time and lasts its ramp;
+    /// 0 and 0 leave that end as it is. A fade-in just after the direct sound removes it, for
+    /// configurations that render the direct sound with an HRTF path.
+    /// </summary>
+    [Serializable]
+    public struct BRIRWindow
+    {
+        [Tooltip("Centre of the fade-in, in milliseconds from the start of the BRIR. 0 for none.")]
+        public float fadeInMs;
+        [Tooltip("Length of the fade-in, in milliseconds.")]
+        public float fadeInRampMs;
+        [Tooltip("Centre of the fade-out, in milliseconds from the start of the BRIR. 0 for none.")]
+        public float fadeOutMs;
+        [Tooltip("Length of the fade-out, in milliseconds.")]
+        public float fadeOutRampMs;
+
+        public bool IsEmpty => fadeInMs == 0 && fadeInRampMs == 0 && fadeOutMs == 0 && fadeOutRampMs == 0;
+
+        internal NativeBRIRWindow ToNative() => new NativeBRIRWindow
+        {
+            fadeInCentre = fadeInMs / 1000f,
+            fadeInRamp = fadeInRampMs / 1000f,
+            fadeOutCentre = fadeOutMs / 1000f,
+            fadeOutRamp = fadeOutRampMs / 1000f,
+        };
+    }
+
+    /// <summary>BRIRWindow in seconds. Matches BRTUnity::BRIRWindow in the native plugin.</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    internal struct NativeBRIRWindow
+    {
+        public float fadeInCentre;
+        public float fadeInRamp;
+        public float fadeOutCentre;
+        public float fadeOutRamp;
+    }
+
+    /// <summary>BRT's listener models. The values match the native plugin's.</summary>
+    public enum PathModel
+    {
+        /// <summary>Convolves each source with the HRTF (CListenerDirectHRTFConvolutionModel).</summary>
+        DirectHRTF = 0,
+        /// <summary>HRTF rendering through ambisonic virtual loudspeakers (CListenerAmbisonicVirtualLoudspeakersModel).</summary>
+        AmbisonicHRTF = 1,
+        /// <summary>Convolves each source with the BRIR (CListenerDirectBRIRConvolutionModel).</summary>
+        DirectBRIR = 2,
+        /// <summary>BRIR rendering through ambisonic reverberant virtual loudspeakers (CListenerAmbisonicReverberantVirtualLoudspeakersModel).</summary>
+        AmbisonicBRIR = 3,
+    }
+
+    public static class PathModelExtensions
+    {
+        public static bool UsesHRTF(this PathModel model) => model == PathModel.DirectHRTF || model == PathModel.AmbisonicHRTF;
+        public static bool UsesBRIR(this PathModel model) => !model.UsesHRTF();
+    }
+
+    /// <summary>
+    /// One BRT listener model of a listener, with its settings. HRTF paths can also have
+    /// environment models, which turn each source into the direct sound and reflections of a room.
+    /// </summary>
+    [Serializable]
+    public class RenderPath
+    {
+        /// <summary>Unique in its listener.</summary>
+        public string name = "HRTF";
+        public PathModel model = PathModel.DirectHRTF;
+        public bool enabled = true;
+        public float gain = 1f;
+
+        public bool spatialization = true;
+        public bool interpolation = true;
+        public bool distanceAttenuation = true;
+
+        [Tooltip("HRTF paths only. Needs a near-field compensation filter.")]
+        public bool nearField = true;
+        [Tooltip("HRTF paths only.")]
+        public bool itd = true;
+        [Tooltip("HRTF paths only.")]
+        public bool parallaxCorrection = true;
+
+        /// <summary>Files this path uses instead of its listener's. Empty selections use the listener's.</summary>
+        public ListenerFiles fileOverrides = new ListenerFiles();
+
+        /// <summary>HRTF paths only. Sources reach the path through each of these; with none, directly.</summary>
+        public List<PathEnvironment> environments = new List<PathEnvironment>();
+
+        public bool UsesHRTF => model.UsesHRTF();
+        public bool UsesBRIR => model.UsesBRIR();
+
+        /// <summary>The files this path uses: its overrides, otherwise its listener's.</summary>
+        public ResourceSelection HRTF(ListenerConfiguration listener) => Pick(fileOverrides?.HRTF, listener.files?.HRTF);
+        public ResourceSelection NearFieldFilter(ListenerConfiguration listener) => Pick(fileOverrides?.nearFieldFilter, listener.files?.nearFieldFilter);
+        public BRIRSelection BRIR(ListenerConfiguration listener) => (BRIRSelection)Pick(fileOverrides?.BRIR, listener.files?.BRIR);
+
+        private static ResourceSelection Pick(ResourceSelection own, ResourceSelection listeners) =>
+            own != null && !own.IsEmpty ? own : listeners;
+
+        internal ListenerModelParameters ToNative(bool nearFieldAvailable) => new ListenerModelParameters
+        {
+            type = (ListenerModelType)model,
+            enabled = enabled,
+            gain = gain,
+            spatializationEnabled = spatialization,
+            interpolationEnabled = interpolation,
+            itdSimulationEnabled = UsesHRTF && itd,
+            nearFieldEffectEnabled = UsesHRTF && nearField && nearFieldAvailable,
+            parallaxCorrectionEnabled = UsesHRTF && parallaxCorrection,
+            distanceAttenuationEnabled = distanceAttenuation,
+        };
+    }
+
+    /// <summary>BRT's environment models. The values match the native plugin's.</summary>
+    public enum EnvironmentType
+    {
+        /// <summary>Propagation delay and distance attenuation of the direct sound (CFreeFieldEnvironmentModel).</summary>
+        FreeField = 1,
+        /// <summary>Scattering delay network for a shoebox room (CSDNEnvironmentModel).</summary>
+        SDN = 2,
+        /// <summary>Image source method for early reflections (CISMEnvironmentModel).</summary>
+        ISM = 3,
+    }
+
+    /// <summary>An environment model feeding an HRTF path.</summary>
+    [Serializable]
+    public class PathEnvironment
+    {
+        /// <summary>Unique in its path.</summary>
+        public string name = "SDN room";
+        public EnvironmentType type = EnvironmentType.SDN;
+        public bool enabled = true;
+        public float gain = 1f;
+
+        [Tooltip("Render the direct sound. With several environments on a path, usually only one should.")]
+        public bool directPath = true;
+        [Tooltip("Render the reflections.")]
+        public bool reverbPath = true;
+        public bool propagationDelay = true;
+        public bool distanceAttenuation = true;
+        [Tooltip("Attenuation per doubling of distance, in dB.")]
+        public float distanceAttenuationDb = -6.0206f;
+
+        [Tooltip("SDN and ISM only: the name of one of the configuration's rooms.")]
+        public string room;
+
+        public bool UsesRoom => type == EnvironmentType.SDN || type == EnvironmentType.ISM;
+
+        internal EnvironmentModelParameters ToNative(Room roomData)
+        {
+            var parameters = new EnvironmentModelParameters
+            {
+                type = (EnvironmentModelType)type,
+                enabled = enabled,
+                gain = gain,
+                directPathEnabled = directPath,
+                reverbPathEnabled = reverbPath,
+                propagationDelayEnabled = propagationDelay,
+                distanceAttenuationEnabled = distanceAttenuation,
+                distanceAttenuationFactor = distanceAttenuationDb,
+                roomLength = 1f,
+                roomWidth = 1f,
+                roomHeight = 1f,
+                wallAbsorptionCoefficients = new float[Room.WallCount * Room.BandCount],
+            };
+
+            if (UsesRoom && roomData != null)
+            {
+                parameters.roomLength = roomData.size.x;
+                parameters.roomWidth = roomData.size.y;
+                parameters.roomHeight = roomData.size.z;
+                roomData.CopyAbsorption(parameters.wallAbsorptionCoefficients);
+            }
+
+            return parameters;
+        }
+    }
+
+    /// <summary>A shoebox room, shared by the environments that name it.</summary>
+    [Serializable]
+    public class Room
+    {
+        public const int WallCount = 6;
+        public const int BandCount = 9;
+
+        /// <summary>BRT's order of the walls.</summary>
+        public static readonly string[] WallNames = { "Front", "Left", "Right", "Back", "Floor", "Ceiling" };
+
+        /// <summary>Centre frequencies of the absorption bands, in Hz.</summary>
+        public static readonly float[] BandFrequencies = { 62.5f, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
+
+        /// <summary>Unique in the configuration.</summary>
+        public string name = "Room";
+
+        [Tooltip("Length (front to back), width (left to right) and height, in metres.")]
+        public Vector3 size = new Vector3(6f, 5f, 3f);
+
+        /// <summary>Absorption of each wall, in BRT's order (see WallNames).</summary>
+        public RoomWall[] walls = DefaultWalls(0.3f);
+
+        public static RoomWall[] DefaultWalls(float absorption)
+        {
+            var defaults = new RoomWall[WallCount];
+            for (int i = 0; i < WallCount; i++)
+                defaults[i] = new RoomWall(absorption);
+            return defaults;
+        }
+
+        internal void CopyAbsorption(float[] destination)
+        {
+            for (int wall = 0; wall < WallCount; wall++)
+                for (int band = 0; band < BandCount; band++)
+                {
+                    var bands = walls != null && wall < walls.Length ? walls[wall]?.absorption : null;
+                    destination[wall * BandCount + band] = bands != null && band < bands.Length ? Mathf.Clamp01(bands[band]) : 0f;
+                }
+        }
+    }
+
+    /// <summary>A wall's absorption coefficient in each band (see Room.BandFrequencies), from 0 (reflects all) to 1.</summary>
+    [Serializable]
+    public class RoomWall
+    {
+        public float[] absorption = new float[Room.BandCount];
+
+        public RoomWall() { }
+
+        public RoomWall(float value)
+        {
+            for (int i = 0; i < absorption.Length; i++)
+                absorption[i] = value;
+        }
+
+    }
+}

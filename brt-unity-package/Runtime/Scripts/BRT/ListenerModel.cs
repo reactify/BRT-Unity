@@ -3,25 +3,7 @@ using UnityEngine;
 
 namespace BRT
 {
-    /// <summary>
-    /// A SOFA file chosen for a resource (see BRTResourceCatalog), plus optional alternatives:
-    /// recordings of the same data at other sample rates. When the output's sample rate differs
-    /// from the file's, an alternative recorded at the output rate is used if one is listed.
-    /// Otherwise the file is resampled, except NFC filters, which can't be (see BRTSystem.PlanResource).
-    /// </summary>
-    [System.Serializable]
-    public class ResourceSelection
-    {
-        public string file;
-        public List<string> alternatives = new List<string>();
-
-        public ResourceSelection() { }
-
-        public ResourceSelection(string file) { this.file = file; }
-
-        public bool IsEmpty => string.IsNullOrEmpty(file);
-    }
-
+    /// <summary>A listener model in the older configuration format (see BRTConfiguration.Upgrade).</summary>
     [System.Serializable]
     public class ListenerModel
     {
