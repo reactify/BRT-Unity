@@ -63,6 +63,52 @@ namespace BRT
         /// <summary>The configuration asset ActiveConfig was copied from.</summary>
         public static BRTConfiguration ActiveConfigSource => _sourceConfig;
 
+        /// <summary>The name of the listener you hear, or null without a configuration.</summary>
+        public static string ActiveListener => _activeConfig?.ActiveListener?.name;
+
+        /// <summary>Raised when SetActiveListener switches to another listener, with its name.</summary>
+        public static event Action<string> ActiveListenerChanged;
+
+        /// <summary>
+        /// Makes a listener of the active configuration the one you hear. All listeners are built and
+        /// follow the AudioListener, so this switches at once, without rebuilding anything. The asset
+        /// isn't changed. Returns false if the configuration has no listener of that name.
+        /// </summary>
+        public static bool SetActiveListener(string listenerName)
+        {
+            var listener = _activeConfig?.FindListener(listenerName);
+            if (listener == null || !ValidListeners(_activeConfig).Contains(listener))
+            {
+                Logger.LogWarning($"No listener '{listenerName}' in configuration '{_activeConfig?.name}' to make active.");
+                return false;
+            }
+
+            bool changed = _activeConfig.ActiveListener != listener;
+            _activeConfig.activeListener = listenerName;
+            if (CanUsePlugin)
+                NativePluginWrapper.BRTSetActiveListener(listenerName);
+            if (changed)
+                ActiveListenerChanged?.Invoke(listenerName);
+            return true;
+        }
+
+        /// <summary>
+        /// Sets which paths a sound source feeds: those of <paramref name="listener"/> (empty for
+        /// every listener) except the paths named in <paramref name="excludedPaths"/>. Used by
+        /// SpatializerSource; sources without one feed every path.
+        /// </summary>
+        internal static void RouteSource(int instanceId, string listener, ICollection<string> excludedPaths)
+        {
+            if (!CanUsePlugin || instanceId < 0 || _activeConfig == null)
+                return;
+
+            var excluded = ValidListeners(_activeConfig)
+                .Where(l => string.IsNullOrEmpty(listener) || l.name == listener)
+                .SelectMany(l => ValidPaths(l).Where(p => excludedPaths != null && excludedPaths.Contains(p.name))
+                    .Select(p => ModelID(l.name, p.name)));
+            NativePluginWrapper.BRTSetSourceRouting(instanceId.ToString(), listener ?? "", string.Join("\n", excluded));
+        }
+
         /// <summary>
         /// Raised after the BRT graph has been rebuilt from scratch, e.g. after the audio
         /// output device or its sample rate changed. Per-source state (such as directivity)
@@ -192,10 +238,10 @@ namespace BRT
         private static bool CanUsePlugin => Application.isPlaying;
 
         // Identifies the listeners and models a configuration creates, which only a rebuild can change.
-        // The active listener is part of it, as the plugin outputs the listener created last.
+        // The active listener isn't part of it: switching is done without rebuilding.
         private static string Structure(BRTConfiguration config)
         {
-            var parts = new List<string> { config.ActiveListener?.name };
+            var parts = new List<string>();
             foreach (var listener in config.listeners ?? new List<ListenerConfiguration>())
             {
                 parts.Add("L:" + listener?.name);
@@ -367,14 +413,11 @@ namespace BRT
             }
         }
 
-        // Creates the listeners, their listener models (paths) and environment models. The plugin
-        // outputs the listener created last, so the active listener is created last.
+        // Creates the listeners, their listener models (paths) and environment models.
+        // ApplyRuntimeConfig then tells the plugin which listener to output.
         private static void CreateGraph()
         {
-            var active = _activeConfig.ActiveListener;
-            var listeners = ValidListeners(_activeConfig).OrderBy(l => l == active ? 1 : 0);
-
-            foreach (var listener in listeners)
+            foreach (var listener in ValidListeners(_activeConfig))
             {
                 NativePluginWrapper.BRTCreateListener(listener.name);
 
@@ -450,6 +493,11 @@ namespace BRT
                     }
                 }
             }
+
+            // The listener you hear; the others are processed too, ready to switch to.
+            var active = _activeConfig.ActiveListener;
+            if (active != null && ValidListeners(_activeConfig).Contains(active))
+                NativePluginWrapper.BRTSetActiveListener(active.name);
 
             NativePluginWrapper.BRTReconnectAllSoundSources();
 

@@ -54,6 +54,11 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern bool BRTRemoveListener(string listenerId);
 
+        /// <summary>Makes a listener the one heard, without rebuilding the graph. False if it doesn't exist.</summary>
+        [DllImport(DLL_NAME)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool BRTSetActiveListener(string listenerId);
+
         [DllImport(DLL_NAME)]
         public static extern bool BRTCreateListenerModel(int type, string modelName);
         
@@ -122,5 +127,13 @@ namespace BRT
 
         [DllImport(DLL_NAME)]
         public static extern void BRTReconnectAllSoundSources();
+
+        /// <summary>
+        /// Restricts the listener models a source feeds: those of listenerID (empty for every
+        /// listener), except the listener model IDs in excludedModelIDs, separated by newlines.
+        /// Kept across graph rebuilds until the source is released.
+        /// </summary>
+        [DllImport(DLL_NAME)]
+        public static extern void BRTSetSourceRouting(string soundSourceID, string listenerID, string excludedModelIDs);
     }
 }

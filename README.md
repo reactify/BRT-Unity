@@ -54,6 +54,12 @@ The package includes three configurations:
 
 Choose the project's configuration in **BRT > Spatializer**. In Play mode, changes there apply immediately. From code, use `BRTSystem.SetConfig(configuration)`.
 
+## Sound sources
+
+Any AudioSource with **Spatialize** on is rendered by every path, once BRT is selected as the spatializer in **Project Settings > Audio**.
+
+The optional **BRT > Spatializer Source** component sends a source to one listener, leaves out paths, and adds a directivity. Scripts can switch the heard listener with `BRTSystem.SetActiveListener(name)`.
+
 ## Sample rates
 
 Files whose names differ only in the sample rate (`Foo_44100Hz.sofa`, `Foo_48000Hz.sofa`) are versions of the same data. By default, the version matching the output rate is used; otherwise the file is resampled.
