@@ -908,7 +908,7 @@ namespace BRT.Editor
                 size.vector3Value = new Vector3(Mathf.Max(0.1f, values[0]), Mathf.Max(0.1f, values[1]), Mathf.Max(0.1f, values[2]));
 
             EditorGUILayout.Space(4);
-            DrawAbsorption(prop.FindPropertyRelative("walls"));
+            DrawWalls(prop, config.rooms[r]);
         }
 
         private static void SetRoom(BRTConfiguration c, int l, int p, int e, string roomName)
@@ -1164,26 +1164,105 @@ namespace BRT.Editor
         // Rooms
         // --------------------------------------------------------------------
 
-        private static void DrawAbsorption(SerializedProperty walls)
+        // Each wall's material, the reverberation time they give, and the absorption per band in a
+        // foldout. Editing a band makes that wall's material custom.
+        private static void DrawWalls(SerializedProperty roomProp, Room room)
         {
-            EditorGUILayout.LabelField("Absorption", "0 reflects all, 1 absorbs all", EditorStyles.miniLabel);
+            var walls = roomProp.FindPropertyRelative("walls");
             if (walls.arraySize != Room.WallCount)
                 walls.arraySize = Room.WallCount;
 
+            var materials = WallMaterial.All;
+            var options = materials.Select(m => new GUIContent(m.Name, m.Description)).ToList();
+            int custom = options.Count;
+            options.Add(new GUIContent("Custom", "Absorption set per band, below."));
+
+            var current = Enumerable.Range(0, Room.WallCount).Select(w => MaterialIndex(walls.GetArrayElementAtIndex(w), custom)).ToArray();
+
+            // All walls at once
+            bool same = current.All(i => i == current[0]);
+            var allOptions = new List<GUIContent>(options.Take(custom)) { new GUIContent(same ? "Custom" : "Mixed") };
+            int allIndex = same && current[0] != custom ? current[0] : custom;
+            int all = EditorGUILayout.Popup(new GUIContent("All surfaces", "Give every wall, the floor and the ceiling one material."), allIndex, allOptions.ToArray());
+            if (all != allIndex && all < custom)
+                for (int w = 0; w < Room.WallCount; w++)
+                    SetMaterial(walls.GetArrayElementAtIndex(w), materials[all]);
+
+            EditorGUI.indentLevel++;
+            for (int w = 0; w < Room.WallCount; w++)
+            {
+                var wall = walls.GetArrayElementAtIndex(w);
+                int chosen = EditorGUILayout.Popup(new GUIContent(Room.WallNames[w]), current[w], options.ToArray());
+                if (chosen == current[w])
+                    continue;
+                if (chosen < custom)
+                    SetMaterial(wall, materials[chosen]);
+                else
+                    wall.FindPropertyRelative("material").stringValue = "";
+            }
+            EditorGUI.indentLevel--;
+
+            // How it sounds: the mid-frequency reverberation time, with every band in the tooltip
+            float mid = (room.EstimatedReverbTime(3) + room.EstimatedReverbTime(4)) / 2;
+            string bands = string.Join("\n", Enumerable.Range(0, Room.BandCount).Select(b =>
+                $"{BandLabel(b)} Hz: {Seconds(room.EstimatedReverbTime(b))}"));
+            EditorGUILayout.LabelField(
+                new GUIContent("Reverberation", "Estimated time for sound to decay by 60 dB (Eyring), from the size and absorption. " +
+                                                "A guide to how the room will sound, not a measurement of the simulation."),
+                new GUIContent($"about {Seconds(mid)} at 500 Hz–1 kHz", bands));
+
+            walls.isExpanded = EditorGUILayout.Foldout(walls.isExpanded,
+                new GUIContent("Absorption per band", "Each surface's absorption coefficient per octave band: 0 reflects all, 1 absorbs all."), true);
+            if (walls.isExpanded)
+                DrawAbsorption(walls);
+        }
+
+        // The material a wall's absorption is, or custom: its label if the absorption still matches,
+        // otherwise any material it matches.
+        private static int MaterialIndex(SerializedProperty wall, int custom)
+        {
+            var bandsProp = wall.FindPropertyRelative("absorption");
+            var bands = Enumerable.Range(0, bandsProp.arraySize).Select(i => bandsProp.GetArrayElementAtIndex(i).floatValue).ToArray();
+            var materials = WallMaterial.All;
+
+            int labelled = Array.FindIndex(materials, m => m.Name == wall.FindPropertyRelative("material").stringValue);
+            if (labelled >= 0 && materials[labelled].Matches(bands))
+                return labelled;
+            int matching = Array.FindIndex(materials, m => m.Matches(bands));
+            return matching >= 0 ? matching : custom;
+        }
+
+        private static void SetMaterial(SerializedProperty wall, WallMaterial material)
+        {
+            wall.FindPropertyRelative("material").stringValue = material.Name;
+            var bands = wall.FindPropertyRelative("absorption");
+            var values = material.Absorption;
+            bands.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++)
+                bands.GetArrayElementAtIndex(i).floatValue = values[i];
+        }
+
+        private static string BandLabel(int band)
+        {
+            float f = Room.BandFrequencies[band];
+            return f >= 1000 ? $"{f / 1000:0.#}k" : $"{f:0.#}";
+        }
+
+        private static string Seconds(float t) => float.IsInfinity(t) ? "endless" : t < 10 ? $"{t:0.00} s" : $"{t:0} s";
+
+        private static void DrawAbsorption(SerializedProperty walls)
+        {
             const float labelWidth = 60;
             var header = EditorGUI.IndentedRect(EditorGUILayout.GetControlRect());
             float cell = (header.width - labelWidth) / Room.BandCount;
             for (int band = 0; band < Room.BandCount; band++)
-            {
-                float f = Room.BandFrequencies[band];
-                string text = f >= 1000 ? $"{f / 1000:0.#}k" : $"{f:0.#}";
-                EditorGUI.LabelField(new Rect(header.x + labelWidth + band * cell, header.y, cell, header.height), text, EditorStyles.centeredGreyMiniLabel);
-            }
+                EditorGUI.LabelField(new Rect(header.x + labelWidth + band * cell, header.y, cell, header.height), BandLabel(band), EditorStyles.centeredGreyMiniLabel);
 
             int indent = EditorGUI.indentLevel;
             for (int wall = 0; wall < Room.WallCount; wall++)
             {
-                var bands = walls.GetArrayElementAtIndex(wall).FindPropertyRelative("absorption");
+                var wallProp = walls.GetArrayElementAtIndex(wall);
+                var bands = wallProp.FindPropertyRelative("absorption");
                 if (bands.arraySize != Room.BandCount)
                     bands.arraySize = Room.BandCount;
 
@@ -1193,8 +1272,13 @@ namespace BRT.Editor
                 for (int band = 0; band < Room.BandCount; band++)
                 {
                     var value = bands.GetArrayElementAtIndex(band);
-                    value.floatValue = Mathf.Clamp01(EditorGUI.FloatField(
+                    float edited = Mathf.Clamp01(EditorGUI.FloatField(
                         new Rect(row.x + labelWidth + band * cell + 1, row.y, cell - 2, row.height), value.floatValue));
+                    if (edited != value.floatValue)
+                    {
+                        value.floatValue = edited;
+                        wallProp.FindPropertyRelative("material").stringValue = "";
+                    }
                 }
                 EditorGUI.indentLevel = indent;
             }

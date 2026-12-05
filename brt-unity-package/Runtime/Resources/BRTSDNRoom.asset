@@ -77,66 +77,72 @@ MonoBehaviour:
   - name: Room
     size: {x: 7.56, y: 5.39, z: 2}
     walls:
-    - absorption:
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-    - absorption:
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-    - absorption:
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-    - absorption:
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-    - absorption:
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-    - absorption:
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
-      - 0.3
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Wood floor
+      absorption:
+      - 0.15
+      - 0.15
+      - 0.11
+      - 0.1
+      - 0.07
+      - 0.06
+      - 0.07
+      - 0.07
+      - 0.07
+    - material: Acoustic ceiling tiles
+      absorption:
+      - 0.7
+      - 0.7
+      - 0.66
+      - 0.72
+      - 0.92
+      - 0.88
+      - 0.75
+      - 0.75
+      - 0.75
   listenerModels: []
   listenerEnvironmentModels: []
   environmentModel:

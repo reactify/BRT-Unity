@@ -245,7 +245,16 @@ namespace BRT
         public Vector3 size = new Vector3(6f, 5f, 3f);
 
         /// <summary>Absorption of each wall, in BRT's order (see WallNames).</summary>
-        public RoomWall[] walls = DefaultWalls(0.3f);
+        public RoomWall[] walls = DefaultWalls();
+
+        /// <summary>An ordinary room: plasterboard walls, a wooden floor and an acoustic tile ceiling.</summary>
+        public static RoomWall[] DefaultWalls()
+        {
+            var defaults = new RoomWall[WallCount];
+            for (int i = 0; i < WallCount; i++)
+                defaults[i] = new RoomWall(WallMaterial.Find(i == 4 ? "Wood floor" : i == 5 ? "Acoustic ceiling tiles" : "Plasterboard"));
+            return defaults;
+        }
 
         public static RoomWall[] DefaultWalls(float absorption)
         {
@@ -253,6 +262,41 @@ namespace BRT
             for (int i = 0; i < WallCount; i++)
                 defaults[i] = new RoomWall(absorption);
             return defaults;
+        }
+
+        /// <summary>Gives a wall (see WallNames) a material's absorption. False if there's no such material.</summary>
+        public bool SetMaterial(int wall, string material) =>
+            walls != null && wall >= 0 && wall < walls.Length && walls[wall] != null && walls[wall].SetMaterial(material);
+
+        /// <summary>The area of a wall (see WallNames) in square metres.</summary>
+        public float Area(int wall) => wall switch
+        {
+            0 or 3 => size.y * size.z, // front, back: width × height
+            1 or 2 => size.x * size.z, // left, right: length × height
+            _ => size.x * size.y,      // floor, ceiling: length × width
+        };
+
+        /// <summary>
+        /// Estimated reverberation time (RT60) in a band, in seconds, by Eyring's formula: a
+        /// guide to how the absorption sounds, not what the SDN or ISM simulation measures.
+        /// </summary>
+        public float EstimatedReverbTime(int band)
+        {
+            float volume = size.x * size.y * size.z, area = 0, absorbed = 0;
+            for (int wall = 0; wall < WallCount; wall++)
+            {
+                var bands = walls != null && wall < walls.Length ? walls[wall]?.absorption : null;
+                float a = bands != null && band < bands.Length ? Mathf.Clamp01(bands[band]) : 0f;
+                area += Area(wall);
+                absorbed += Area(wall) * a;
+            }
+            if (area <= 0 || volume <= 0)
+                return 0;
+
+            float mean = Mathf.Min(absorbed / area, 0.999f);
+            if (mean <= 0)
+                return float.PositiveInfinity;
+            return 0.161f * volume / (-area * Mathf.Log(1 - mean));
         }
 
         internal void CopyAbsorption(float[] destination)
@@ -270,6 +314,12 @@ namespace BRT
     [Serializable]
     public class RoomWall
     {
+        /// <summary>
+        /// The WallMaterial the absorption was taken from, or empty if it was set by hand. Only a
+        /// label: the absorption is what BRT uses.
+        /// </summary>
+        public string material;
+
         public float[] absorption = new float[Room.BandCount];
 
         public RoomWall() { }
@@ -280,5 +330,21 @@ namespace BRT
                 absorption[i] = value;
         }
 
+        public RoomWall(WallMaterial material)
+        {
+            this.material = material.Name;
+            absorption = material.Absorption;
+        }
+
+        /// <summary>Takes a material's absorption. False if there's no such material (see WallMaterial.All).</summary>
+        public bool SetMaterial(string name)
+        {
+            var found = WallMaterial.Find(name);
+            if (found == null)
+                return false;
+            material = found.Name;
+            absorption = found.Absorption;
+            return true;
+        }
     }
 }
