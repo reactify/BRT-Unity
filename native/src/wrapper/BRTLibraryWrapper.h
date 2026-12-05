@@ -122,6 +122,10 @@ public:
     bool setHRTF (const char* hrtfFile);
     bool setNFCFilter (const char* nfcFilterFile);
     bool setBRIR (const char* brirFile);
+    /** Load a file into one listener model, sharing data already loaded by others (see ResourceCache). */
+    bool loadHRTF (const char* listenerModelID, const char* hrtfFile);
+    bool loadNearFieldCompensationFilter (const char* listenerModelID, const char* nfcFile);
+    bool loadBRIR (const char* listenerModelID, const char* brirFile, const BRIRWindow& window);
     bool setDirectivityTF (std::string soundSourceID, const char* directivityFile);
     void setDirectivityEnabled (std::string soundSourceID, bool enabled);
 

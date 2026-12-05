@@ -1,6 +1,7 @@
 
 #include "BRTLibraryWrapper.h"
 #include "AppUtils.h"
+#include "ResourceCache.h"
 
 namespace BRTUnity
 {
@@ -339,6 +340,86 @@ bool BRTLibraryWrapper::setBRIR (const char* brirFile)
         return false;
     
     return localListener->SetHRBRIR (brir);
+}
+
+namespace
+{
+    std::string windowKey (const BRIRWindow& w)
+    {
+        return std::to_string (w.fadeInCentre) + "," + std::to_string (w.fadeInRamp) + ","
+             + std::to_string (w.fadeOutCentre) + "," + std::to_string (w.fadeOutRamp);
+    }
+}
+
+bool BRTLibraryWrapper::loadHRTF (const char* listenerModelID, const char* hrtfFile)
+{
+    auto hrtf = ResourceCache::instance().get (std::string ("HRTF|") + hrtfFile, [&]() -> ResourceCache::Data
+    {
+        auto table = std::make_shared<BRTServices::CSphericalInterpolatedFIRTable>();
+        return AppUtils::LoadHRTFSofaFile (hrtfFile, table) ? table : nullptr;
+    });
+
+    if (hrtf == nullptr)
+        return false;
+
+    const ScopedSetup guard (*this);
+
+    auto model = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (listenerModelID);
+    if (model == nullptr || ! model->GetListenerModelCharacteristics().SupportHRTF())
+    {
+        BRT_Log (2, std::string ("Listener model ") + listenerModelID + " doesn't exist or doesn't use an HRTF");
+        return false;
+    }
+
+    return model->SetHRTF (hrtf);
+}
+
+bool BRTLibraryWrapper::loadNearFieldCompensationFilter (const char* listenerModelID, const char* nfcFile)
+{
+    auto data = ResourceCache::instance().get (std::string ("NFC|") + nfcFile, [&]() -> ResourceCache::Data
+    {
+        auto table = std::make_shared<BRTServices::CSphericalSOSTable>();
+        return AppUtils::LoadNearFieldSOSFilter (nfcFile, table) ? table : nullptr;
+    });
+
+    auto filters = std::dynamic_pointer_cast<BRTServices::CSphericalSOSTable> (data);
+    if (filters == nullptr)
+        return false;
+
+    const ScopedSetup guard (*this);
+
+    auto model = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (listenerModelID);
+    if (model == nullptr || ! model->GetListenerModelCharacteristics().SupportNearFieldCompensation())
+    {
+        BRT_Log (2, std::string ("Listener model ") + listenerModelID + " doesn't exist or doesn't use near-field compensation");
+        return false;
+    }
+
+    return model->SetNearFieldCompensationFilters (filters);
+}
+
+bool BRTLibraryWrapper::loadBRIR (const char* listenerModelID, const char* brirFile, const BRIRWindow& window)
+{
+    auto brir = ResourceCache::instance().get (std::string ("BRIR|") + brirFile + "|" + windowKey (window), [&]() -> ResourceCache::Data
+    {
+        auto table = std::make_shared<BRTServices::CSphericalFIRTable>();
+        return AppUtils::LoadBRIRSofaFile (brirFile, table, window.fadeInCentre, window.fadeInRamp,
+                                           window.fadeOutCentre, window.fadeOutRamp) ? table : nullptr;
+    });
+
+    if (brir == nullptr)
+        return false;
+
+    const ScopedSetup guard (*this);
+
+    auto model = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (listenerModelID);
+    if (model == nullptr || ! model->GetListenerModelCharacteristics().SupportBRIR())
+    {
+        BRT_Log (2, std::string ("Listener model ") + listenerModelID + " doesn't exist or doesn't use a BRIR");
+        return false;
+    }
+
+    return model->SetHRBRIR (brir);
 }
 
 bool BRTLibraryWrapper::setDirectivityTF (std::string soundSourceID, const char* directivityFile)

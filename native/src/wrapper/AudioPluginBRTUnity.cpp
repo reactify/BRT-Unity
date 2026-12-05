@@ -2,6 +2,7 @@
 #include "AudioPluginBRTUnity.h"
 #include "BRTLibraryWrapper.h"
 #include "AppUtils.h"
+#include "ResourceCache.h"
 #include "Logging.h"
 
 using namespace BRTUnity;
@@ -199,6 +200,44 @@ bool BRTSpatializerLoadBRIR (const char* brirFile)
 
     BRT_Log (2, "[BRTSpatializerLoadBRIR] No BRTLibrary instance found");
     return false;
+}
+
+bool BRTLoadHRTF (const char* listenerModelID, const char* hrtfFile)
+{
+    BRT_Log (0, std::string ("Loading HRTF ") + hrtfFile + " into " + listenerModelID);
+
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        return brtInstance->loadHRTF (listenerModelID, hrtfFile);
+
+    BRT_Log (2, "[BRTLoadHRTF] No BRTLibrary instance found");
+    return false;
+}
+
+bool BRTLoadNearFieldCompensationFilter (const char* listenerModelID, const char* nfcFile)
+{
+    BRT_Log (0, std::string ("Loading NFC filter ") + nfcFile + " into " + listenerModelID);
+
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        return brtInstance->loadNearFieldCompensationFilter (listenerModelID, nfcFile);
+
+    BRT_Log (2, "[BRTLoadNearFieldCompensationFilter] No BRTLibrary instance found");
+    return false;
+}
+
+bool BRTLoadBRIR (const char* listenerModelID, const char* brirFile, const BRTUnity::BRIRWindow* window)
+{
+    BRT_Log (0, std::string ("Loading BRIR ") + brirFile + " into " + listenerModelID);
+
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        return brtInstance->loadBRIR (listenerModelID, brirFile, window != nullptr ? *window : BRTUnity::BRIRWindow {});
+
+    BRT_Log (2, "[BRTLoadBRIR] No BRTLibrary instance found");
+    return false;
+}
+
+void BRTTrimResourceCache()
+{
+    BRTUnity::ResourceCache::instance().trim();
 }
 
 void BRTGetSofaInfo (const char* sofaFile, BRTUnity::SofaInfo* info)

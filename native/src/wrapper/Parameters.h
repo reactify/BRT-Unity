@@ -28,6 +28,22 @@ struct ListenerModelParameters
 #pragma pack(pop)
 
 
+/**
+ * Fades applied to a BRIR when it's loaded, in seconds. Each fade is centred on its time and lasts
+ * its ramp; 0 and 0 leave that end of the BRIR as it is. A fade-in after the direct sound removes
+ * it, for configurations that render the direct sound with an HRTF.
+ */
+#pragma pack(push, 1)
+struct BRIRWindow
+{
+    float fadeInCentre;
+    float fadeInRamp;
+    float fadeOutCentre;
+    float fadeOutRamp;
+};
+#pragma pack(pop)
+
+
 /** What a SOFA file contains, as reported by BRTGetSofaInfo. */
 struct SofaInfo
 {

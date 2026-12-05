@@ -67,6 +67,25 @@ bool BRTSpatializerLoadNearFieldCompensationFilter (const char* nfcFilterFile);
 UNITY_AUDIODSP_EXPORT_API
 bool BRTSpatializerLoadBRIR (const char* brirFile);
 
+// Loading files into listener models
+//
+// Each file is loaded into the listener model given by ID; models that use the same file at the
+// same sample rate (and, for BRIRs, the same window) share one copy, which is also reused after
+// the graph is rebuilt. BRTTrimResourceCache frees the copies no model uses any more.
+
+UNITY_AUDIODSP_EXPORT_API
+bool BRTLoadHRTF (const char* listenerModelID, const char* hrtfFile);
+
+UNITY_AUDIODSP_EXPORT_API
+bool BRTLoadNearFieldCompensationFilter (const char* listenerModelID, const char* nfcFile);
+
+/** window may be null, for no fades. */
+UNITY_AUDIODSP_EXPORT_API
+bool BRTLoadBRIR (const char* listenerModelID, const char* brirFile, const BRTUnity::BRIRWindow* window);
+
+UNITY_AUDIODSP_EXPORT_API
+void BRTTrimResourceCache();
+
 /** Describes a SOFA file's data. info->sampleRate is -1 if the file can't be read. */
 UNITY_AUDIODSP_EXPORT_API
 void BRTGetSofaInfo (const char* sofaFile, BRTUnity::SofaInfo* info);
