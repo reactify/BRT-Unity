@@ -90,6 +90,8 @@ public:
     {
         BRT_Log (0, "Attempt to reconnect sound source: " + soundSourceID);
         
+        // A listener model with environment models gets the source through each of them (each
+        // renders its own paths, e.g. ISM early reflections and SDN); one without gets it directly.
         for (auto listenerModel : getListenerModels())
         {
             auto listenerModelID = listenerModel->GetModelID();
@@ -106,7 +108,6 @@ public:
                     connectSoundSource (soundSourceID, environmentModelID);
                     
                     connectedToEnvironment = true;
-                    break;
                 }
             }
             
