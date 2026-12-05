@@ -41,7 +41,6 @@ BRTLibraryWrapper::BRTLibraryWrapper (int sampleRate_, int bufferSize_)
     auto& errorHandler = Common::CErrorHandler::Instance();
     errorHandler.SetAssertMode (ASSERT_MODE_EMPTY);
     errorHandler.SetVerbosityMode (VERBOSITY_MODE_ALL);
-    errorHandler.SetErrorLogFile ("/Users/ragnaringi/Desktop/BRT_Log.txt");
 }
 
 BRTLibraryWrapper::~BRTLibraryWrapper()
