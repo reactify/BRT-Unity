@@ -5,6 +5,7 @@ using AOT;
 namespace BRT
 {
     /// <summary>What a SOFA file contains. Matches BRTUnity::SofaInfo in the native plugin.</summary>
+    [System.Serializable]
     [StructLayout(LayoutKind.Sequential)]
     public struct SofaInfo
     {

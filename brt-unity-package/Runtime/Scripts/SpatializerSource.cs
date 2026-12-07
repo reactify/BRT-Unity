@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace BRT
@@ -22,7 +23,7 @@ namespace BRT
         [Tooltip("Filter the source by the direction it faces, with a directivity.")]
         [SerializeField] private bool enableDirectivity;
 
-        [Tooltip("The directivity: a SOFA file in Resources/Data/Directivity. Empty for the first.")]
+        [Tooltip("The directivity: a SOFA file imported as a directivity.")]
         [SerializeField] private ResourceSelection directivity = new ResourceSelection();
 
         [Tooltip("Draw the source's axes in the Scene view while playing.")]
@@ -68,6 +69,14 @@ namespace BRT
 
         private void OnValidate()
         {
+#if UNITY_EDITOR
+            // Not now: OnValidate also runs while prefabs are imported, when assets can't be looked up
+            UnityEditor.EditorApplication.delayCall += () =>
+            {
+                if (this != null && RefreshInEditor())
+                    UnityEditor.EditorUtility.SetDirty(this);
+            };
+#endif
             if (!Application.isPlaying || audioSource == null) return;
             ApplyRouting();
             ApplyDirectivity();
@@ -105,11 +114,19 @@ namespace BRT
             Debug.DrawRay(transform.position, transform.right * 2f, Color.blue);
         }
 
-        /// <summary>Uses a directivity by its index in BRTResourceCatalog.Directivity.</summary>
-        public void SetDirectivityIndex(int index) => SetDirectivity(BRTResourceCatalog.GetDirectivity(index));
-
-        /// <summary>Uses a directivity SOFA file from Resources/Data/Directivity (see BRTResourceCatalog).</summary>
-        public void SetDirectivity(string file) => SetDirectivity(new ResourceSelection(file));
+        /// <summary>
+        /// Uses a directivity: a SOFA file imported as one. Its version made for the output sample
+        /// rate is used if there is one, otherwise it's resampled (see BRTSystem.PlanResource).
+        /// In a build, only files a scene or configuration references are included.
+        /// </summary>
+        public void SetDirectivity(SofaFile file)
+        {
+            var selection = new ResourceSelection(file);
+#if UNITY_EDITOR
+            selection.RefreshInEditor(BRTResourceType.Directivity);
+#endif
+            SetDirectivity(selection);
+        }
 
         /// <summary>
         /// Uses a directivity, its version made for the output sample rate if there is one,
@@ -159,12 +176,10 @@ namespace BRT
             string id = instanceId.ToString();
             if (enableDirectivity)
             {
-                var selection = directivity != null && !directivity.IsEmpty
-                    ? directivity
-                    : new ResourceSelection(BRTResourceCatalog.GetDirectivity(0));
+                var selection = directivity ?? new ResourceSelection();
 
                 // Loaded again only when the file or the output rate changes
-                string key = $"{selection.file}|{selection.matchOutputRate}|{AudioSettings.outputSampleRate}";
+                string key = $"{(selection.asset != null ? selection.asset.GetInstanceID() : 0)}|{selection.matchOutputRate}|{AudioSettings.outputSampleRate}";
                 if (key != loadedDirectivity)
                 {
                     DirectivityStatus = BRTSystem.LoadResource(BRTResourceType.Directivity, selection,
@@ -175,6 +190,28 @@ namespace BRT
 
             NativePluginWrapper.BRTSetSourceDirectivityEnabled(id, enableDirectivity && DirectivityStatus.IsLoaded);
         }
+
+#if UNITY_EDITOR
+        private void Reset() => RefreshInEditor();
+
+        /// <summary>
+        /// Converts a directivity named by an older version, and lists the file's versions at other
+        /// sample rates. Without a file, takes the package's directivity, as older versions did.
+        /// Returns true if anything changed.
+        /// </summary>
+        public bool RefreshInEditor()
+        {
+            directivity ??= new ResourceSelection();
+            bool changed = false;
+            if (directivity.IsEmpty)
+            {
+                directivity.asset = SofaLibrary.OfType(BRTResourceType.Directivity).FirstOrDefault(SofaLibrary.IsBundled)
+                                    ?? SofaLibrary.OfType(BRTResourceType.Directivity).FirstOrDefault();
+                changed = directivity.asset != null;
+            }
+            return directivity.RefreshInEditor(BRTResourceType.Directivity) | changed;
+        }
+#endif
 
         private void RefreshInstanceId()
         {

@@ -1,6 +1,7 @@
 namespace BRT
 {
     using System.Collections.Generic;
+    using System.Linq;
     using UnityEngine;
 
     /// <summary>
@@ -46,37 +47,61 @@ namespace BRT
             string.IsNullOrEmpty(roomName) ? null : rooms?.Find(r => r != null && r.name == roomName);
 
         /// <summary>
-        /// Converts a configuration saved in an older format: resource indices to file names, the
-        /// fixed listener model, BRIR model and environment model to a listener with paths, and
-        /// lists of same-named files at other sample rates to matching the output rate.
+        /// Converts a configuration saved in an older format: the fixed listener model, BRIR model
+        /// and environment model to a listener with paths, and, in the editor, files named in
+        /// Resources/Data to the project's SOFA files (see ResourceSelection.RefreshInEditor).
         /// Returns true if anything changed.
         /// </summary>
         public bool Upgrade()
         {
             bool changed = UpgradeModels();
+#if UNITY_EDITOR
+            changed |= RefreshFilesInEditor();
+#endif
+            return changed;
+        }
+
+        /// <summary>Every file selection, with the type of file it takes.</summary>
+        public IEnumerable<(ResourceSelection selection, BRTResourceType type)> FileSelections()
+        {
             foreach (var listener in listeners ?? new List<ListenerConfiguration>())
             {
                 if (listener == null)
                     continue;
-                changed |= DropRedundantAlternatives(listener.files);
+                foreach (var selection in Selections(listener.files))
+                    yield return selection;
                 foreach (var path in listener.paths ?? new List<RenderPath>())
-                    changed |= path != null && DropRedundantAlternatives(path.fileOverrides);
+                    if (path != null)
+                        foreach (var selection in Selections(path.fileOverrides))
+                            yield return selection;
             }
-            return changed;
         }
 
-        private static bool DropRedundantAlternatives(ListenerFiles files)
+        private static IEnumerable<(ResourceSelection, BRTResourceType)> Selections(ListenerFiles files)
         {
             if (files == null)
-                return false;
-            bool changed = files.HRTF?.DropRedundantAlternatives(BRTResourceType.HRTF) ?? false;
-            changed |= files.nearFieldFilter?.DropRedundantAlternatives(BRTResourceType.NFC) ?? false;
-            changed |= files.BRIR?.DropRedundantAlternatives(BRTResourceType.BRIR) ?? false;
-            return changed;
+                yield break;
+            if (files.HRTF != null) yield return (files.HRTF, BRTResourceType.HRTF);
+            if (files.nearFieldFilter != null) yield return (files.nearFieldFilter, BRTResourceType.NFC);
+            if (files.BRIR != null) yield return (files.BRIR, BRTResourceType.BRIR);
         }
 
+#if UNITY_EDITOR
+        /// <summary>
+        /// Finds files older configurations named, and lists each file's versions at other sample
+        /// rates as they are in the project now. Returns true if anything changed.
+        /// </summary>
+        public bool RefreshFilesInEditor()
+        {
+            bool changed = false;
+            foreach (var (selection, type) in FileSelections().ToList())
+                changed |= selection.RefreshInEditor(type);
+            return changed;
+        }
+#endif
+
         /// <summary>True if saved with the fixed models of an older format, which Upgrade converts.</summary>
-        internal bool HasOldModels => listenerModels != null && listenerModels.Count > 0 ||
+        public bool HasOldModels => listenerModels != null && listenerModels.Count > 0 ||
                                       listenerEnvironmentModels != null && listenerEnvironmentModels.Count > 0;
 
         private bool UpgradeModels()
@@ -104,7 +129,7 @@ namespace BRT
             {
                 brirModel.MigrateLegacyResourceIndices();
                 var brir = Copy(brirModel.BRIR);
-                listener.files.BRIR = new BRIRSelection(brir.file) { matchOutputRate = false, alternatives = brir.alternatives };
+                listener.files.BRIR = new BRIRSelection { asset = brir.asset, oldName = brir.oldName, matchOutputRate = false };
                 listener.paths.Add(PathFrom(brirModel.modelID, "Reverb_Path", brirModel.parameters));
             }
 
@@ -170,10 +195,8 @@ namespace BRT
             distanceAttenuation = p.distanceAttenuationEnabled,
         };
 
-        private static ResourceSelection Copy(ResourceSelection selection) => new ResourceSelection(selection?.file)
-        {
-            alternatives = selection?.alternatives != null ? new List<string>(selection.alternatives) : new List<string>()
-        };
+        private static ResourceSelection Copy(ResourceSelection selection) =>
+            selection != null ? selection.Clone() : new ResourceSelection();
 
         private string UniqueRoomName(string baseName)
         {

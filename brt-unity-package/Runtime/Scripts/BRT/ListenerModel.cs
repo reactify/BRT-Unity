@@ -33,7 +33,7 @@ namespace BRT
             if (HRTFResourceIndex >= 0)
             {
                 if (HRTF.IsEmpty)
-                    HRTF.file = BRTResourceCatalog.FileFromLegacyIndex(BRTResourceType.HRTF, HRTFResourceIndex);
+                    HRTF.oldName = BRTResourceCatalog.FileFromLegacyIndex(BRTResourceType.HRTF, HRTFResourceIndex);
                 HRTFResourceIndex = -1;
                 changed = true;
             }
@@ -41,7 +41,7 @@ namespace BRT
             if (NFCResourceIndex >= 0)
             {
                 if (NFC.IsEmpty)
-                    NFC.file = BRTResourceCatalog.FileFromLegacyIndex(BRTResourceType.NFC, NFCResourceIndex);
+                    NFC.oldName = BRTResourceCatalog.FileFromLegacyIndex(BRTResourceType.NFC, NFCResourceIndex);
                 NFCResourceIndex = -1;
                 changed = true;
             }

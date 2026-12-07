@@ -84,13 +84,13 @@ namespace BRT.Editor
 
         private void OnEnable()
         {
-            BRTResourceCatalog.Ensure();
-
-            // Convert configurations saved in an older format.
+            // Convert configurations saved in an older format, and list versions of files added since.
+            bool oldFormat = Config.HasOldModels || Config.FileSelections().Any(f => f.selection.asset == null && !string.IsNullOrEmpty(f.selection.oldName));
             if (Config.Upgrade())
             {
                 EditorUtility.SetDirty(Config);
-                Debug.Log($"[BRT] Converted '{Config.name}' to the current configuration format. Save the project to keep the change.", Config);
+                if (oldFormat)
+                    Debug.Log($"[BRT] Converted '{Config.name}' to the current configuration format. Save the project to keep the change.", Config);
             }
 
             listeners = serializedObject.FindProperty("listeners");
@@ -966,32 +966,33 @@ namespace BRT.Editor
         private static void DrawFile(string label, SerializedProperty selectionProp, BRTResourceType type, ResourceSelection inherited)
         {
             Styles.Init();
-            var fileProp = selectionProp.FindPropertyRelative("file");
+            var assetProp = selectionProp.FindPropertyRelative("asset");
             var matchProp = selectionProp.FindPropertyRelative("matchOutputRate");
-            var alternativesProp = selectionProp.FindPropertyRelative("alternatives");
-            var groups = BRTResourceCatalog.Groups(type);
+            var versionsProp = selectionProp.FindPropertyRelative("versions");
+            var groups = SofaLibrary.Groups(type);
 
-            string own = fileProp.stringValue;
-            bool hasOwn = !string.IsNullOrEmpty(own);
-            var effective = hasOwn ? ToSelection(selectionProp) : inherited;
+            var selection = ToSelection(selectionProp);
+            var own = selection.asset;
+            bool hasOwn = !selection.IsEmpty;
+            var effective = hasOwn ? selection : inherited;
             var status = Plan(type, effective);
             int level = LevelOf(status);
 
             string noneLabel = inherited == null ? "None"
-                : inherited.IsEmpty ? "Listener's (none)" : $"Listener's ({BRTResourceCatalog.GroupName(inherited.file)})";
+                : inherited.IsEmpty ? "Listener's (none)" : $"Listener's ({GroupName(inherited.Name)})";
 
             var options = new List<string> { noneLabel };
-            options.AddRange(groups.Select(g => GroupLabel(g.name, g.files)));
-            int group = hasOwn ? groups.FindIndex(g => Array.IndexOf(g.files, own) >= 0) : -1;
+            options.AddRange(groups.Select(GroupLabel));
+            int group = own != null ? groups.FindIndex(g => Array.IndexOf(g, own) >= 0) : -1;
             int index = group + 1;
             if (hasOwn && group < 0)
             {
-                options.Add($"{own} (missing)");
+                options.Add($"{selection.Name} (missing)");
                 index = options.Count - 1;
             }
 
             const float rateWidth = 56, iconWidth = 18;
-            var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent(label));
+            var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent(label, AddingFiles(type)));
             int indent = EditorGUI.indentLevel;
             EditorGUI.indentLevel = 0;
 
@@ -1000,20 +1001,19 @@ namespace BRT.Editor
             if (chosen != index)
             {
                 if (chosen == 0)
-                    fileProp.stringValue = "";
+                    SetFile(selectionProp, null);
                 else if (chosen - 1 < groups.Count)
-                {
-                    fileProp.stringValue = PreferredVersion(groups[chosen - 1].files);
-                    alternativesProp.ClearArray();
-                }
+                    SetFile(selectionProp, PreferredVersion(groups[chosen - 1]));
             }
 
             if (status.use != ResourceUse.NotSelected && status.use != ResourceUse.Failed)
             {
-                var info = BRTSystem.GetResourceInfo(type, status.usedFile ?? effective?.file);
+                var used = status.usedFile != null ? status.usedFile : effective?.asset;
+                var info = BRTSystem.GetResourceInfo(used);
                 string rate = status.fileSampleRate > 0 ? $"{status.fileSampleRate / 1000f:0.#} kHz" : "";
-                string tooltip = info.IsValid ? $"{status.usedFile}\n{Describe(info)}\n{status.message}" : status.message;
-                GUI.Label(new Rect(popupRect.xMax + 4, rect.y, rateWidth, rect.height), new GUIContent(rate, tooltip), Styles.Detail);
+                string tooltip = info.IsValid ? $"{AssetDatabase.GetAssetPath(used)}\n{Describe(info)}\n{status.message}" : status.message;
+                if (GUI.Button(new Rect(popupRect.xMax + 4, rect.y, rateWidth, rect.height), new GUIContent(rate, tooltip + "\nClick to show it in the Project window."), Styles.Detail))
+                    EditorGUIUtility.PingObject(used);
             }
 
             if (level > Ok)
@@ -1024,39 +1024,73 @@ namespace BRT.Editor
             if (level >= Warning)
                 EditorGUILayout.LabelField(" ", status.message, Styles.Problem(level));
 
-            if (hasOwn && group >= 0)
-                DrawVersion(type, own, fileProp, matchProp, groups[group].files);
-            if (hasOwn && alternativesProp.arraySize > 0)
-                DrawListedAlternatives(type, own, alternativesProp);
+            if (own != null && group >= 0)
+                DrawVersion(type, own, selectionProp, matchProp, groups[group]);
         }
 
-        // "Name  (44.1 · 48 · 96 kHz)": a group of files with the rates in their names.
-        private static string GroupLabel(string name, string[] files)
+        // How to get a file into a picker.
+        private static string AddingFiles(BRTResourceType type) => type switch
         {
-            var rates = files.Select(f => BRTResourceCatalog.SplitSampleRate(f).sampleRate).Where(r => r > 0).Distinct().ToList();
+            BRTResourceType.HRTF => "SOFA files imported as HRTFs. To add your own, put a .sofa file anywhere under Assets: " +
+                                    "files of impulse responses are imported as HRTFs.",
+            BRTResourceType.NFC => "SOFA files imported as near-field filters. To add your own, put a .sofa file anywhere " +
+                                   "under Assets: files of second-order sections are imported as near-field filters.",
+            BRTResourceType.BRIR => "SOFA files imported as BRIRs. To add your own, put a .sofa file anywhere under Assets, " +
+                                    "select it and set Used as to BRIR in the Inspector.",
+            _ => "SOFA files imported as directivities. To add your own, put a .sofa file anywhere under Assets, " +
+                 "select it and set Used as to Directivity in the Inspector.",
+        };
+
+        // Chooses a file, with its versions at other rates while the output rate is matched. Null clears it.
+        private static void SetFile(SerializedProperty selectionProp, SofaFile file)
+        {
+            selectionProp.FindPropertyRelative("asset").objectReferenceValue = file;
+            selectionProp.FindPropertyRelative("oldName").stringValue = "";
+            SetVersions(selectionProp, file, selectionProp.FindPropertyRelative("matchOutputRate").boolValue);
+        }
+
+        private static void SetVersions(SerializedProperty selectionProp, SofaFile file, bool matchOutputRate)
+        {
+            var versionsProp = selectionProp.FindPropertyRelative("versions");
+            var versions = file != null && matchOutputRate ? SofaLibrary.Versions(file).Where(v => v != file).ToArray() : new SofaFile[0];
+            versionsProp.arraySize = versions.Length;
+            for (int i = 0; i < versions.Length; i++)
+                versionsProp.GetArrayElementAtIndex(i).objectReferenceValue = versions[i];
+        }
+
+        // "Folder/Name  (44.1 · 48 · 96 kHz)": a group of files with the rates in their names, in a
+        // submenu for its folder.
+        private static string GroupLabel(SofaFile[] files)
+        {
+            string location = SofaLibrary.Location(files[0]);
+            string name = (location.Length > 0 ? location + "/" : "") + GroupName(files[0].name);
+            var rates = files.Select(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate).Where(r => r > 0).Distinct().ToList();
             return rates.Count == 0 ? name : $"{name}  ({string.Join(" · ", rates.Select(r => $"{r / 1000f:0.#}"))} kHz)";
         }
 
+        private static string GroupName(string file) => string.IsNullOrEmpty(file) ? "" : BRTResourceCatalog.GroupName(file);
+
         // The version made for the output rate, or else the highest rate, as resampling down loses less.
-        private static string PreferredVersion(string[] versions) =>
-            versions.FirstOrDefault(f => BRTResourceCatalog.SplitSampleRate(f).sampleRate == AudioSettings.outputSampleRate)
+        private static SofaFile PreferredVersion(SofaFile[] versions) =>
+            versions.FirstOrDefault(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate == AudioSettings.outputSampleRate)
             ?? versions[versions.Length - 1];
 
         // Which version of a file to load: the one for the output rate, or always one of them.
-        private static void DrawVersion(BRTResourceType type, string file, SerializedProperty fileProp,
-            SerializedProperty matchProp, string[] versions)
+        private static void DrawVersion(BRTResourceType type, SofaFile file, SerializedProperty selectionProp,
+            SerializedProperty matchProp, SofaFile[] versions)
         {
             if (versions.Length < 2)
                 return;
 
-            const string tooltip = "Which version of this data to load. \"For the output rate\" loads the one made for the " +
+            const string tooltip = "Which version of this data to load. \"Matching the output rate\" loads the one made for the " +
                                    "rate the project runs at, or resamples another if there's none. A fixed version is " +
-                                   "always loaded, and resampled when the output rate differs.";
-            var options = new List<string> { "For the output rate" };
+                                   "always loaded, and resampled when the output rate differs. Builds include only the " +
+                                   "versions that can be loaded.";
+            var options = new List<string> { "Matching the output rate" };
             options.AddRange(versions.Select(v =>
             {
-                int rate = BRTResourceCatalog.SplitSampleRate(v).sampleRate;
-                return rate > 0 ? $"Always the {rate / 1000f:0.#} kHz file" : $"Always {v}";
+                int rate = BRTResourceCatalog.SplitSampleRate(v.name).sampleRate;
+                return rate > 0 ? $"Always the {rate / 1000f:0.#} kHz file" : $"Always {v.name}";
             }));
             int index = matchProp.boolValue ? 0 : Array.IndexOf(versions, file) + 1;
 
@@ -1065,74 +1099,32 @@ namespace BRT.Editor
             if (chosen != index)
             {
                 matchProp.boolValue = chosen == 0;
-                if (chosen > 0)
-                    fileProp.stringValue = versions[chosen - 1];
+                SetFile(selectionProp, chosen > 0 ? versions[chosen - 1] : file);
             }
 
             // The versions are taken to be the same data; show it when they don't look like it.
             if (matchProp.boolValue)
             {
-                var selected = BRTSystem.GetResourceInfo(type, file);
+                var selected = BRTSystem.GetResourceInfo(file);
                 var ratesSeen = new HashSet<int>();
                 if (selected.IsValid)
                     ratesSeen.Add(selected.sampleRate);
                 foreach (var version in versions.Where(v => v != file))
                     foreach (var problem in VersionProblems(type, version, selected, ratesSeen))
-                        EditorGUILayout.LabelField(" ", $"{version}: {problem}", Styles.Problem(Warning));
-            }
-            EditorGUI.indentLevel--;
-        }
-
-        // Files listed by hand as versions at other rates (older configurations, or names without a
-        // rate). Shown so they can be removed; files named like the selected one are found anyway.
-        private static void DrawListedAlternatives(BRTResourceType type, string file, SerializedProperty alternativesProp)
-        {
-            var selected = BRTSystem.GetResourceInfo(type, file);
-            var ratesSeen = new HashSet<int>();
-            if (selected.IsValid)
-                ratesSeen.Add(selected.sampleRate);
-
-            EditorGUI.indentLevel++;
-            for (int i = 0; i < alternativesProp.arraySize; i++)
-            {
-                string alternative = alternativesProp.GetArrayElementAtIndex(i).stringValue;
-                var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent(i == 0 ? "Listed versions" : " ",
-                    "Files listed as versions of this one at other sample rates, tried before same-named files."));
-                int indent = EditorGUI.indentLevel;
-                EditorGUI.indentLevel = 0;
-
-                var problems = VersionProblems(type, alternative, selected, ratesSeen);
-                var info = BRTSystem.GetResourceInfo(type, alternative);
-                string rate = info.IsValid ? $"  ({info.sampleRate / 1000f:0.#} kHz)" : "";
-                GUI.Label(new Rect(rect.x, rect.y, rect.width - 46, rect.height),
-                    new GUIContent(alternative + rate, problems.Count > 0 ? Styles.Icon(Warning) : null, string.Join("\n", problems)), Styles.Detail);
-                bool remove = GUI.Button(new Rect(rect.xMax - 24, rect.y, 24, rect.height), new GUIContent("−", "Remove"), EditorStyles.miniButton);
-                EditorGUI.indentLevel = indent;
-
-                if (remove)
-                {
-                    alternativesProp.DeleteArrayElementAtIndex(i);
-                    break;
-                }
+                        EditorGUILayout.LabelField(" ", $"{version.name}: {problem}", Styles.Problem(Warning));
             }
             EditorGUI.indentLevel--;
         }
 
         // Differences between another version and the selected file, so they're visible before the
         // version is relied on.
-        private static List<string> VersionProblems(BRTResourceType type, string version, SofaInfo selected, HashSet<int> ratesSeen)
+        private static List<string> VersionProblems(BRTResourceType type, SofaFile version, SofaInfo selected, HashSet<int> ratesSeen)
         {
             var problems = new List<string>();
-            if (!BRTResourceCatalog.Contains(type, version))
-            {
-                problems.Add("not found.");
-                return problems;
-            }
-
-            var info = BRTSystem.GetResourceInfo(type, version);
+            var info = BRTSystem.GetResourceInfo(version);
             if (!info.IsValid)
             {
-                problems.Add(Plan(type, new ResourceSelection(version)).message);
+                problems.Add(Plan(type, new ResourceSelection(version) { matchOutputRate = false }).message);
                 return problems;
             }
 
@@ -1159,7 +1151,7 @@ namespace BRT.Editor
         // A BRIR's fades, in milliseconds.
         private static void DrawWindow(SerializedProperty brir)
         {
-            if (string.IsNullOrEmpty(brir.FindPropertyRelative("file").stringValue))
+            if (brir.FindPropertyRelative("asset").objectReferenceValue == null)
                 return;
 
             var window = brir.FindPropertyRelative("window");
@@ -1502,13 +1494,14 @@ namespace BRT.Editor
 
         private static ResourceSelection ToSelection(SerializedProperty selectionProp)
         {
-            var alternativesProp = selectionProp.FindPropertyRelative("alternatives");
-            var selection = new ResourceSelection(selectionProp.FindPropertyRelative("file").stringValue)
+            var versionsProp = selectionProp.FindPropertyRelative("versions");
+            var selection = new ResourceSelection(selectionProp.FindPropertyRelative("asset").objectReferenceValue as SofaFile)
             {
-                matchOutputRate = selectionProp.FindPropertyRelative("matchOutputRate").boolValue
+                matchOutputRate = selectionProp.FindPropertyRelative("matchOutputRate").boolValue,
+                oldName = selectionProp.FindPropertyRelative("oldName").stringValue,
             };
-            for (int i = 0; i < alternativesProp.arraySize; i++)
-                selection.alternatives.Add(alternativesProp.GetArrayElementAtIndex(i).stringValue);
+            for (int i = 0; i < versionsProp.arraySize; i++)
+                selection.versions.Add(versionsProp.GetArrayElementAtIndex(i).objectReferenceValue as SofaFile);
             return selection;
         }
 

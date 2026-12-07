@@ -45,7 +45,15 @@ namespace BRT
 
         public BRIRSelection() { }
 
-        public BRIRSelection(string file) : base(file) { }
+        public BRIRSelection(SofaFile asset) : base(asset) { }
+
+        /// <summary>A copy that can be changed separately.</summary>
+        public new BRIRSelection Clone()
+        {
+            var copy = CopyTo(new BRIRSelection());
+            copy.window = window;
+            return copy;
+        }
     }
 
     /// <summary>

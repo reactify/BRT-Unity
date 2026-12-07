@@ -28,7 +28,7 @@ namespace BRT
                 return false;
 
             if (BRIR.IsEmpty)
-                BRIR.file = BRTResourceCatalog.FileFromLegacyIndex(BRTResourceType.BRIR, BRIRResourceIndex);
+                BRIR.oldName = BRTResourceCatalog.FileFromLegacyIndex(BRTResourceType.BRIR, BRIRResourceIndex);
             BRIRResourceIndex = -1;
             return true;
         }

@@ -17,7 +17,6 @@ namespace BRT.Editor
 
         private void OnEnable()
         {
-            BRTResourceCatalog.Ensure();
             listener = serializedObject.FindProperty("listener");
             excludedPaths = serializedObject.FindProperty("excludedPaths");
             enableDirectivity = serializedObject.FindProperty("enableDirectivity");
@@ -150,23 +149,42 @@ namespace BRT.Editor
             }
         }
 
+        // The project's directivities, grouped like the configuration's files: versions of one at
+        // different sample rates are one choice, and the one for the output rate is used.
         private void DirectivityPopup()
         {
-            var fileProp = directivity.FindPropertyRelative("file");
-            var files = BRTResourceCatalog.Files(BRTResourceType.Directivity) ?? new string[0];
-            var options = new List<string> { files.Length > 0 ? $"Default ({files[0]})" : "None available" };
-            options.AddRange(files);
-            int index = string.IsNullOrEmpty(fileProp.stringValue) ? 0 : System.Array.IndexOf(files, fileProp.stringValue) + 1;
-            if (index == 0 && !string.IsNullOrEmpty(fileProp.stringValue))
+            var assetProp = directivity.FindPropertyRelative("asset");
+            var current = assetProp.objectReferenceValue as SofaFile;
+            var groups = SofaLibrary.Groups(BRTResourceType.Directivity);
+
+            var options = groups.Select(g => (SofaLibrary.Location(g[0]).Length > 0 ? SofaLibrary.Location(g[0]) + "/" : "") +
+                                             BRTResourceCatalog.GroupName(g[0].name)).ToList();
+            int index = current != null ? groups.FindIndex(g => System.Array.IndexOf(g, current) >= 0) : -1;
+            if (index < 0)
             {
-                options.Add($"{fileProp.stringValue} (missing)");
+                options.Add(current != null ? $"{current.name} (not imported as a directivity)"
+                    : !string.IsNullOrEmpty(directivity.FindPropertyRelative("oldName").stringValue)
+                        ? $"{directivity.FindPropertyRelative("oldName").stringValue} (missing)" : "None");
                 index = options.Count - 1;
             }
 
-            int chosen = EditorGUILayout.Popup(new GUIContent("File", "A SOFA file in Resources/Data/Directivity."), index,
+            int chosen = EditorGUILayout.Popup(new GUIContent("File",
+                    "SOFA files imported as directivities. To add your own, put a .sofa file anywhere under Assets, select it " +
+                    "and set Used as to Directivity in the Inspector."), index,
                 options.Select(o => new GUIContent(o)).ToArray());
-            if (chosen != index)
-                fileProp.stringValue = chosen == 0 ? "" : chosen - 1 < files.Length ? files[chosen - 1] : fileProp.stringValue;
+            if (chosen != index && chosen < groups.Count)
+            {
+                var versions = groups[chosen];
+                var file = versions.FirstOrDefault(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate == AudioSettings.outputSampleRate)
+                           ?? versions[versions.Length - 1];
+                assetProp.objectReferenceValue = file;
+                directivity.FindPropertyRelative("oldName").stringValue = "";
+                var versionsProp = directivity.FindPropertyRelative("versions");
+                var others = versions.Where(v => v != file).ToArray();
+                versionsProp.arraySize = others.Length;
+                for (int i = 0; i < others.Length; i++)
+                    versionsProp.GetArrayElementAtIndex(i).objectReferenceValue = others[i];
+            }
         }
 
         private static string ModelLabel(RenderPath path) => path.model switch

@@ -29,9 +29,9 @@ namespace BRT
         /// <summary>The listener model (path) it's loaded into, as "listener/path". Null for directivity.</summary>
         public string modelID;
         /// <summary>The file selected in the configuration.</summary>
-        public string selectedFile;
+        public SofaFile selectedFile;
         /// <summary>The file that is (or would be) loaded: the selected file or another version of it. Null if none.</summary>
-        public string usedFile;
+        public SofaFile usedFile;
         /// <summary>Sample rate of usedFile before any resampling, or -1 if unknown.</summary>
         public int fileSampleRate;
         public int outputSampleRate;
@@ -151,7 +151,9 @@ namespace BRT
 
             Logger.LogInfo("BRT.System.Initialize()");
 
-            BRTResourceCatalog.Rebuild();
+            // Files may have been replaced since the last run
+            InfoCache.Clear();
+            Unreadable.Clear();
 
             // Rebuild the graph whenever Unity restarts audio output (device or sample rate change).
             AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
@@ -511,8 +513,8 @@ namespace BRT
         // Resources
         // --------------------------------------------------------------------
 
-        // Resources are SOFA files in Resources/Data (see BRTResourceCatalog). Each is loaded at the
-        // current output sample rate, as PlanResource decides.
+        // Resources are SOFA files (see SofaFile). Each is loaded at the current output sample rate,
+        // as PlanResource decides.
 
         private static readonly Dictionary<(string modelID, BRTResourceType type), ResourceStatus> _statuses = new();
 
@@ -529,18 +531,21 @@ namespace BRT
         /// Works out which file a resource uses at <paramref name="outputSampleRate"/>, without loading it:
         /// <list type="bullet">
         /// <item>the selected file, if it's recorded at that rate;</item>
-        /// <item>otherwise the first listed alternative that is, then, with matchOutputRate, the first
-        /// file whose name differs only in the sample rate that is;</item>
-        /// <item>otherwise the selected file, resampled. NFC filters can't be resampled, so they're Off instead.</item>
+        /// <item>otherwise, with matchOutputRate, the version of it that is;</item>
+        /// <item>otherwise the selected file, resampled. Near-field filters can't be resampled, so they're Off instead.</item>
         /// </list>
         /// Sample rates are read from the files themselves.
         /// </summary>
         public static ResourceStatus PlanResource(BRTResourceType type, ResourceSelection selection, int outputSampleRate)
         {
+#if UNITY_EDITOR
+            // Configurations from older versions named files; find them, and versions added since
+            selection?.RefreshInEditor(type);
+#endif
             var status = new ResourceStatus
             {
                 type = type,
-                selectedFile = selection?.file,
+                selectedFile = selection?.asset,
                 fileSampleRate = -1,
                 outputSampleRate = outputSampleRate,
             };
@@ -552,19 +557,20 @@ namespace BRT
                 return status;
             }
 
-            string file = selection.file;
-            if (!BRTResourceCatalog.Contains(type, file))
-                return Fail(ref status, $"'{file}' was not found in Resources/{BRTResourceCatalog.Folder(type)}.");
+            var file = selection.asset;
+            if (file == null)
+                return Fail(ref status, $"'{selection.oldName}' is named by an older configuration, and isn't among the project's " +
+                                        $"{Describe(type)} files. Open the configuration in the Unity editor and choose a file.");
 
-            var info = GetResourceInfo(type, file);
+            var info = GetResourceInfo(file);
             if (!info.IsValid)
-                return Fail(ref status, WhyUnreadable(type, file));
+                return Fail(ref status, WhyUnreadable(file));
 
             bool expectFIR = type != BRTResourceType.NFC;
             if ((info.isFIR != 0) != expectFIR)
                 return Fail(ref status, expectFIR
-                    ? $"'{file}' doesn't contain impulse responses."
-                    : $"'{file}' doesn't contain near-field compensation filters.");
+                    ? $"{file.name} doesn't contain impulse responses."
+                    : $"{file.name} doesn't contain near-field compensation filters.");
 
             status.usedFile = file;
             status.fileSampleRate = info.sampleRate;
@@ -572,27 +578,21 @@ namespace BRT
             if (info.sampleRate == outputSampleRate)
             {
                 status.use = ResourceUse.AsMeasured;
-                status.message = $"{file} is {Hz(info.sampleRate)} and is used as it is.";
+                status.message = $"{file.name} is {Hz(info.sampleRate)} and is used as it is.";
                 return status;
             }
 
-            var others = (selection.alternatives ?? new List<string>()).AsEnumerable();
             if (selection.matchOutputRate)
-                // Only those named for the output rate, so files that won't be used aren't extracted to be read.
-                others = others.Concat(BRTResourceCatalog.SameNameAtOtherRates(type, file)
-                    .Where(f => BRTResourceCatalog.SplitSampleRate(f).sampleRate == outputSampleRate));
-
-            foreach (var alternative in others)
             {
-                if (string.IsNullOrEmpty(alternative) || !BRTResourceCatalog.Contains(type, alternative))
-                    continue;
-
-                if (GetResourceInfo(type, alternative).sampleRate == outputSampleRate)
+                foreach (var version in selection.versions ?? new List<SofaFile>())
                 {
+                    if (version == null || version == file || GetResourceInfo(version).sampleRate != outputSampleRate)
+                        continue;
+
                     status.use = ResourceUse.Alternative;
-                    status.usedFile = alternative;
+                    status.usedFile = version;
                     status.fileSampleRate = outputSampleRate;
-                    status.message = $"{alternative} is used: it's the version of {file} made for {Hz(outputSampleRate)}.";
+                    status.message = $"{version.name} is used: it's the version of {file.name} made for {Hz(outputSampleRate)}.";
                     return status;
                 }
             }
@@ -601,26 +601,33 @@ namespace BRT
             {
                 status.use = ResourceUse.Off;
                 status.usedFile = null;
-                status.message = $"{file} is {Hz(info.sampleRate)} but the output is {Hz(outputSampleRate)}. " +
+                status.message = $"{file.name} is {Hz(info.sampleRate)} but the output is {Hz(outputSampleRate)}. " +
                                  "Near-field compensation filters can't be resampled, so near-field compensation is off. " +
                                  (selection.matchOutputRate
-                                     ? $"Add a version made for {Hz(outputSampleRate)}, named like {file} but with that rate."
+                                     ? $"Add a version made for {Hz(outputSampleRate)} next to it, named like {file.name} but with that rate."
                                      : $"Choose a filter made for {Hz(outputSampleRate)}, or match the output rate.");
                 return status;
             }
 
             status.use = ResourceUse.Resampled;
-            status.message = $"{file} is {Hz(info.sampleRate)} and is resampled to {Hz(outputSampleRate)}.";
+            status.message = $"{file.name} is {Hz(info.sampleRate)} and is resampled to {Hz(outputSampleRate)}.";
             return status;
         }
 
-        /// <summary>Plans, extracts and loads a resource at the current output rate, and reports its status.</summary>
+        private static string Describe(BRTResourceType type) => type switch
+        {
+            BRTResourceType.NFC => "near-field filter",
+            BRTResourceType.Directivity => "directivity",
+            _ => type.ToString(),
+        };
+
+        /// <summary>Plans and loads a resource at the current output rate, and reports its status.</summary>
         internal static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, Func<string, bool> load) =>
             LoadResource(type, selection, null, load);
 
         /// <summary>
-        /// Plans, extracts and loads a resource into a path at the current output rate, and reports
-        /// its status. Skips loading if the path already has the same file loaded the same way.
+        /// Plans and loads a resource into a path at the current output rate, and reports its
+        /// status. Skips loading if the path already has the same file loaded the same way.
         /// </summary>
         private static ResourceStatus LoadResource(BRTResourceType type, ResourceSelection selection, string modelID,
             Func<string, bool> load, string variant = "")
@@ -635,7 +642,7 @@ namespace BRT
             // Unchanged since the last load (e.g. ApplyChanges after an edit to something else): keep it,
             // without loading or logging again. Failed loads are retried.
             var key = (modelID, type);
-            string loaded = $"{status.usedFile}|{status.outputSampleRate}|{variant}";
+            string loaded = $"{(status.usedFile != null ? status.usedFile.ContentHash + status.usedFile.GetInstanceID() : "")}|{status.outputSampleRate}|{variant}";
             if (modelID != null && _statuses.TryGetValue(key, out var previous) && _loaded.TryGetValue(key, out var previousLoaded) &&
                 previousLoaded == loaded && (previous.IsLoaded || previous.use == status.use))
             {
@@ -645,10 +652,10 @@ namespace BRT
 
             if (status.IsLoaded)
             {
-                if (!TryExtract(type, status.usedFile, out string fullPath))
-                    Fail(ref status, $"Could not extract '{status.usedFile}'.");
+                if (!SofaFileLocator.TryGetPath(status.usedFile, out string fullPath, out string error))
+                    Fail(ref status, error);
                 else if (!load(fullPath))
-                    Fail(ref status, $"The plugin failed to load '{status.usedFile}'.");
+                    Fail(ref status, $"The plugin failed to load {status.usedFile.name}.");
             }
 
             string label = modelID != null ? $"{modelID} {type}" : type.ToString();
@@ -674,17 +681,22 @@ namespace BRT
             return status;
         }
 
-        /// <summary>Describes a bundled SOFA file's data. info.sampleRate is -1 if it can't be read.</summary>
-        public static SofaInfo GetResourceInfo(BRTResourceType type, string file)
+        /// <summary>
+        /// Describes a SOFA file's data: what was read when it was imported, otherwise read now.
+        /// info.sampleRate is -1 if it can't be read.
+        /// </summary>
+        public static SofaInfo GetResourceInfo(SofaFile file)
         {
-            if (!BRTResourceCatalog.Contains(type, file))
+            if (file == null)
                 return new SofaInfo { sampleRate = -1 };
+            if (file.Info.IsValid)
+                return file.Info;
 
-            if (InfoCache.TryGetValue((type, file), out var info))
+            if (InfoCache.TryGetValue(file, out var info))
                 return info;
 
             info = new SofaInfo { sampleRate = -1 };
-            if (TryExtract(type, file, out string fullPath))
+            if (SofaFileLocator.TryGetPath(file, out string fullPath, out string error))
             {
                 try
                 {
@@ -701,32 +713,32 @@ namespace BRT
                 }
 
                 if (!info.IsValid)
-                    Unreadable[(type, file)] = "it isn't a SOFA file BRT can open.";
+                    Unreadable[file] = "it isn't a SOFA file BRT can open.";
             }
             else
             {
-                Unreadable[(type, file)] = "it couldn't be copied out of Resources.";
+                Unreadable[file] = error;
             }
 
-            InfoCache[(type, file)] = info;
+            InfoCache[file] = info;
             return info;
         }
 
-        private static readonly Dictionary<(BRTResourceType, string), SofaInfo> InfoCache = new();
+        private static readonly Dictionary<SofaFile, SofaInfo> InfoCache = new();
 
         // Why file information can't be read at all, if that's the case, and why it couldn't be read
         // for particular files.
         private static string _pluginUnavailable;
-        private static readonly Dictionary<(BRTResourceType, string), string> Unreadable = new();
+        private static readonly Dictionary<SofaFile, string> Unreadable = new();
 
-        // Why GetResourceInfo failed for a file in the catalog.
-        private static string WhyUnreadable(BRTResourceType type, string file)
+        // Why GetResourceInfo failed for a file.
+        private static string WhyUnreadable(SofaFile file)
         {
             if (_pluginUnavailable != null)
-                return $"Could not read '{file}': {_pluginUnavailable}";
-            return Unreadable.TryGetValue((type, file), out var reason)
-                ? $"Could not read '{file}': {reason}"
-                : $"Could not read '{file}'.";
+                return $"Could not read {file.name}: {_pluginUnavailable}";
+            return Unreadable.TryGetValue(file, out var reason)
+                ? $"Could not read {file.name}: {reason}"
+                : $"Could not read {file.name}.";
         }
 
         private static ResourceStatus Fail(ref ResourceStatus status, string message)
@@ -737,17 +749,6 @@ namespace BRT
         }
 
         private static string Hz(int sampleRate) => $"{sampleRate} Hz";
-
-        private static bool TryExtract(BRTResourceType type, string file, out string fullPath)
-        {
-            string resourcePath = BRTResourceCatalog.ResourcePath(type, file);
-
-            if (ResourceExtractor.ExtractToPersistentDataPath(resourcePath, resourcePath, out fullPath))
-                return true;
-
-            Logger.LogError($"[{type}] Failed to extract: {resourcePath}");
-            return false;
-        }
 
         // --------------------------------------------------------------------
         // State

@@ -60,9 +60,13 @@ Any AudioSource with **Spatialize** on is rendered by every path, once BRT is se
 
 The optional **BRT > Spatializer Source** component sends a source to one listener, leaves out paths, and adds a directivity. Scripts can switch the heard listener with `BRTSystem.SetActiveListener(name)`.
 
-## Sample rates
+## SOFA files
 
-Files whose names differ only in the sample rate (`Foo_44100Hz.sofa`, `Foo_48000Hz.sofa`) are versions of the same data. By default, the version matching the output rate is used; otherwise the file is resampled.
+HRTFs, BRIRs, near-field filters and directivities are SOFA files. To add your own, put `.sofa` files anywhere in `Assets`. Files of impulse responses are imported as HRTFs; select a file and set **Used as** for a BRIR or a directivity.
+
+Files in one folder whose names differ only in the sample rate (`Foo_44100Hz.sofa`, `Foo_48000Hz.sofa`) are versions of the same data. By default, the version matching the output rate is used; otherwise the file is resampled.
+
+Builds include only the files that are used.
 
 ## Building from source
 
