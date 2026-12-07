@@ -840,7 +840,8 @@ namespace BRT.Editor
             Toggles(prop, options);
 
             if (environment.distanceAttenuation)
-                EditorGUILayout.PropertyField(prop.FindPropertyRelative("distanceAttenuationDb"), new GUIContent("Attenuation per doubling (dB)"));
+                EditorGUILayout.PropertyField(prop.FindPropertyRelative("distanceAttenuationDb"), new GUIContent("Attenuation (dB)",
+                    "How much quieter a source gets each time its distance doubles. -6 dB follows the inverse square law."));
 
             if (current == EnvironmentType.SDN || current == EnvironmentType.ISM)
             {
@@ -863,11 +864,17 @@ namespace BRT.Editor
                 : others.Count == 0 ? "A shoebox room. Its size and walls set the reflections."
                 : $"Shared with {string.Join(", ", others)}: changes apply there too.");
 
-            // Which room: one of the configuration's, a new one, or a copy to change separately.
-            var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(),
-                new GUIContent("Room", "Environments naming the same room share its size and walls."));
-            string label = r >= 0 ? roomName : string.IsNullOrEmpty(roomName) ? "None" : $"{roomName} (missing)";
-            if (EditorGUI.DropdownButton(rect, new GUIContent(label), FocusType.Passive, EditorStyles.popup))
+            // The room's name, with a menu beside it to use another room, a new one, or a copy to
+            // change separately. Without a room, the menu takes the whole row.
+            var row = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(),
+                new GUIContent("Name", "The room's name. Environments naming the same room share its size and walls."));
+            const float menuWidth = 22;
+            var menuRect = r >= 0 ? new Rect(row.xMax - menuWidth, row.y, menuWidth, row.height) : row;
+            string label = r >= 0 ? "" : string.IsNullOrEmpty(roomName) ? "None" : $"{roomName} (missing)";
+            int indent = EditorGUI.indentLevel;
+            EditorGUI.indentLevel = 0;
+            if (EditorGUI.DropdownButton(menuRect, new GUIContent(label, "Use another room, a new one, or a separate copy of this one."),
+                    FocusType.Passive, EditorStyles.popup))
             {
                 bool editable = GUI.enabled;
                 var menu = new GenericMenu();
@@ -886,16 +893,20 @@ namespace BRT.Editor
                 if (r >= 0 && others.Count > 0)
                     Item(menu, "Separate copy for this environment", editable,
                         () => Edit(c => SetRoom(c, l, p, e, NewRoom(c, c.FindRoom(roomName)))));
-                menu.DropDown(rect);
+                menu.DropDown(menuRect);
             }
 
             if (r < 0)
+            {
+                EditorGUI.indentLevel = indent;
                 return;
+            }
 
             var prop = rooms.GetArrayElementAtIndex(r);
             var nameProp = prop.FindPropertyRelative("name");
             string oldName = nameProp.stringValue;
-            EditorGUILayout.DelayedTextField(nameProp, new GUIContent("Room name"));
+            EditorGUI.DelayedTextField(new Rect(row.x, row.y, row.width - menuWidth - 2, row.height), nameProp, GUIContent.none);
+            EditorGUI.indentLevel = indent;
             if (nameProp.stringValue != oldName)
             {
                 // Keep the environments that use it pointing at it
@@ -912,9 +923,8 @@ namespace BRT.Editor
             var size = prop.FindPropertyRelative("size");
             var values = new[] { size.vector3Value.x, size.vector3Value.y, size.vector3Value.z };
             EditorGUI.BeginChangeCheck();
-            EditorGUI.MultiFloatField(EditorGUILayout.GetControlRect(),
-                new GUIContent("Size (m)", "Length (front to back), width (left to right) and height, in metres."),
-                new[] { new GUIContent("L"), new GUIContent("W"), new GUIContent("H") }, values);
+            MultiFloatRow(new GUIContent("Size (m)", "Length (front to back), width (left to right) and height, in metres."),
+                new[] { new GUIContent("L", "Length, front to back"), new GUIContent("W", "Width, left to right"), new GUIContent("H", "Height") }, values);
             if (EditorGUI.EndChangeCheck())
                 size.vector3Value = new Vector3(Mathf.Max(0.1f, values[0]), Mathf.Max(0.1f, values[1]), Mathf.Max(0.1f, values[2]));
 
@@ -1162,7 +1172,7 @@ namespace BRT.Editor
         {
             var values = new[] { centre.floatValue, ramp.floatValue };
             EditorGUI.BeginChangeCheck();
-            EditorGUI.MultiFloatField(EditorGUILayout.GetControlRect(), new GUIContent(label, tooltip),
+            MultiFloatRow(new GUIContent(label, tooltip),
                 new[] { new GUIContent("At", "Centre of the fade"), new GUIContent("Ramp", "Length of the fade") }, values);
             if (EditorGUI.EndChangeCheck())
             {
@@ -1261,15 +1271,21 @@ namespace BRT.Editor
 
         private static string Seconds(float t) => float.IsInfinity(t) ? "endless" : t < 10 ? $"{t:0.00} s" : $"{t:0} s";
 
+        // A row per surface, indented like the material popups, with the bands lined up with the
+        // fields above.
         private static void DrawAbsorption(SerializedProperty walls)
         {
-            const float labelWidth = 60;
-            var header = EditorGUI.IndentedRect(EditorGUILayout.GetControlRect());
-            float cell = (header.width - labelWidth) / Room.BandCount;
-            for (int band = 0; band < Room.BandCount; band++)
-                EditorGUI.LabelField(new Rect(header.x + labelWidth + band * cell, header.y, cell, header.height), BandLabel(band), EditorStyles.centeredGreyMiniLabel);
-
             int indent = EditorGUI.indentLevel;
+            EditorGUI.indentLevel++;
+
+            var (headerLabel, header) = AbsorptionRow();
+            EditorGUI.indentLevel = 0;
+            EditorGUI.LabelField(headerLabel, new GUIContent("Hz", "Octave band centre frequencies"), EditorStyles.miniLabel);
+            float cell = header.width / Room.BandCount;
+            for (int band = 0; band < Room.BandCount; band++)
+                EditorGUI.LabelField(new Rect(header.x + band * cell, header.y, cell, header.height), BandLabel(band), EditorStyles.centeredGreyMiniLabel);
+            EditorGUI.indentLevel = indent + 1;
+
             for (int wall = 0; wall < Room.WallCount; wall++)
             {
                 var wallProp = walls.GetArrayElementAtIndex(wall);
@@ -1277,22 +1293,37 @@ namespace BRT.Editor
                 if (bands.arraySize != Room.BandCount)
                     bands.arraySize = Room.BandCount;
 
-                var row = EditorGUI.IndentedRect(EditorGUILayout.GetControlRect());
+                var (label, cells) = AbsorptionRow();
                 EditorGUI.indentLevel = 0;
-                EditorGUI.LabelField(new Rect(row.x, row.y, labelWidth, row.height), Room.WallNames[wall]);
+                EditorGUI.LabelField(label, Room.WallNames[wall]);
                 for (int band = 0; band < Room.BandCount; band++)
                 {
                     var value = bands.GetArrayElementAtIndex(band);
                     float edited = Mathf.Clamp01(EditorGUI.FloatField(
-                        new Rect(row.x + labelWidth + band * cell + 1, row.y, cell - 2, row.height), value.floatValue));
+                        new Rect(cells.x + band * cell + 1, cells.y, cell - 2, cells.height), value.floatValue));
                     if (edited != value.floatValue)
                     {
                         value.floatValue = edited;
                         wallProp.FindPropertyRelative("material").stringValue = "";
                     }
                 }
-                EditorGUI.indentLevel = indent;
+                EditorGUI.indentLevel = indent + 1;
             }
+
+            EditorGUI.indentLevel = indent;
+        }
+
+        // A row of the absorption table: its label, and the cells starting at the field column, or
+        // after a short label when the field column would make them too narrow to read.
+        private static (Rect label, Rect cells) AbsorptionRow()
+        {
+            const float minCell = 30, shortLabel = 60;
+            var full = EditorGUILayout.GetControlRect();
+            var indented = EditorGUI.IndentedRect(full);
+            float x = full.x + EditorGUIUtility.labelWidth;
+            if ((full.xMax - x) / Room.BandCount < minCell)
+                x = indented.x + shortLabel;
+            return (new Rect(indented.x, full.y, x - indented.x, full.height), new Rect(x, full.y, full.xMax - x, full.height));
         }
 
         // --------------------------------------------------------------------
@@ -1308,12 +1339,34 @@ namespace BRT.Editor
             EditorGUILayout.Space(2);
         }
 
+        // A section's title in the label column, bold, with an optional note beside it.
         private static void SectionLabel(string title, string note)
         {
-            if (note == null)
-                EditorGUILayout.LabelField(title, EditorStyles.miniBoldLabel);
-            else
-                EditorGUILayout.LabelField(new GUIContent(title, note), new GUIContent(note), EditorStyles.wordWrappedMiniLabel);
+            var style = EditorStyles.wordWrappedMiniLabel;
+            float noteWidth = EditorGUIUtility.currentViewWidth - EditorGUIUtility.labelWidth - 30;
+            float height = note == null ? EditorGUIUtility.singleLineHeight
+                : Mathf.Max(EditorGUIUtility.singleLineHeight, style.CalcHeight(new GUIContent(note), noteWidth));
+            var rect = EditorGUILayout.GetControlRect(false, height);
+            var noteRect = EditorGUI.PrefixLabel(new Rect(rect.x, rect.y, rect.width, EditorGUIUtility.singleLineHeight),
+                new GUIContent(title, note), EditorStyles.boldLabel);
+            if (note != null)
+            {
+                int indent = EditorGUI.indentLevel;
+                EditorGUI.indentLevel = 0;
+                EditorGUI.LabelField(new Rect(noteRect.x, rect.y, noteRect.width, height), note, style);
+                EditorGUI.indentLevel = indent;
+            }
+        }
+
+        // Several numbers on one row. EditorGUI.MultiFloatField with a label moves the fields to a
+        // second line, over the next row, when the view isn't in wide mode (the Spatializer window isn't).
+        private static void MultiFloatRow(GUIContent label, GUIContent[] parts, float[] values)
+        {
+            var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), label);
+            int indent = EditorGUI.indentLevel;
+            EditorGUI.indentLevel = 0;
+            EditorGUI.MultiFloatField(rect, parts, values);
+            EditorGUI.indentLevel = indent;
         }
 
         // Toggles two to a row: (field, label, tooltip).
