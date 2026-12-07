@@ -12,7 +12,8 @@ namespace BRT.Editor
 
     /// <summary>
     /// Puts the SOFA files a build uses into it: those its scenes and Resources reference, plus
-    /// every directivity. They're copied into StreamingAssets/BRT under their content hash (see
+    /// every directivity. From a configuration, only the files its paths use (see
+    /// BRTConfiguration.UsedFiles), not choices kept for paths that don't use them. They're copied into StreamingAssets/BRT under their content hash (see
     /// SofaFileLocator) and removed again when the build ends.
     /// </summary>
     internal class SofaBuildStep : IPreprocessBuildWithReport, IPostprocessBuildWithReport, IProcessSceneWithReport
@@ -72,13 +73,30 @@ namespace BRT.Editor
         private static List<SofaFile> UsedFiles()
         {
             var roots = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path)
-                .Concat(AssetDatabase.GetAllAssetPaths().Where(InResources))
-                .ToArray();
+                .Concat(AssetDatabase.GetAllAssetPaths().Where(InResources));
 
-            return AssetDatabase.GetDependencies(roots, true)
-                .Where(p => p.EndsWith(".sofa", StringComparison.OrdinalIgnoreCase))
-                .Select(AssetDatabase.LoadAssetAtPath<SofaFile>)
-                // Directivities named by older scenes are only converted as the scene is built, after this
+            // Follows references from the roots, but takes a configuration's used files rather
+            // than everything it references.
+            var files = new List<SofaFile>();
+            var seen = new HashSet<string>();
+            var pending = new Queue<string>(roots);
+            while (pending.Count > 0)
+            {
+                string path = pending.Dequeue();
+                if (!seen.Add(path))
+                    continue;
+
+                if (path.EndsWith(".sofa", StringComparison.OrdinalIgnoreCase))
+                    files.Add(AssetDatabase.LoadAssetAtPath<SofaFile>(path));
+                else if (AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(BRTConfiguration))
+                    files.AddRange(AssetDatabase.LoadAssetAtPath<BRTConfiguration>(path).UsedFiles());
+                else
+                    foreach (var dependency in AssetDatabase.GetDependencies(path, false))
+                        pending.Enqueue(dependency);
+            }
+
+            // Directivities named by older scenes are only converted as the scene is built, after this
+            return files
                 .Concat(SofaLibrary.OfType(BRTResourceType.Directivity))
                 .Where(f => f != null)
                 .Distinct()

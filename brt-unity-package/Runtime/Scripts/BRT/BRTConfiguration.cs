@@ -55,48 +55,147 @@ namespace BRT
         public bool Upgrade()
         {
             bool changed = UpgradeModels();
+            changed |= UpgradeFiles();
 #if UNITY_EDITOR
             changed |= RefreshFilesInEditor();
 #endif
             return changed;
         }
 
-        /// <summary>Every file selection, with the type of file it takes.</summary>
-        public IEnumerable<(ResourceSelection selection, BRTResourceType type)> FileSelections()
+        /// <summary>Every path's file selections, with the type of file each takes.</summary>
+        public IEnumerable<(ResourceSelection selection, BRTResourceType type)> FileSelections() => Selections(usedOnly: false);
+
+        /// <summary>
+        /// The file selections paths use: an HRTF path's HRTF, its near-field filter while near
+        /// field is on, and a BRIR path's BRIR. Paths that are off count, as they can be switched
+        /// on while playing. A near-field filter kept while near field is off isn't loaded or built.
+        /// </summary>
+        public IEnumerable<(ResourceSelection selection, BRTResourceType type)> UsedFileSelections() => Selections(usedOnly: true);
+
+        private IEnumerable<(ResourceSelection selection, BRTResourceType type)> Selections(bool usedOnly)
         {
+            foreach (var listener in listeners ?? new List<ListenerConfiguration>())
+                foreach (var path in listener?.paths ?? new List<RenderPath>())
+                {
+                    if (path == null)
+                        continue;
+                    if (path.UsesHRTF)
+                    {
+                        if (path.hrtf != null) yield return (path.hrtf, BRTResourceType.HRTF);
+                        if (path.nearFieldFilter != null && (path.nearField || !usedOnly)) yield return (path.nearFieldFilter, BRTResourceType.NFC);
+                    }
+                    else if (path.brir != null)
+                        yield return (path.brir, BRTResourceType.BRIR);
+                }
+        }
+
+        /// <summary>The files the used selections can load: each chosen file and its versions at other sample rates.</summary>
+        public IEnumerable<SofaFile> UsedFiles() => UsedFileSelections()
+            .SelectMany(f => new[] { f.selection.asset }.Concat(f.selection.versions ?? new List<SofaFile>()))
+            .Where(f => f != null)
+            .Distinct();
+
+        // Older configurations gave listeners files that their paths used unless they had their
+        // own. Each path now has its own: the one it used.
+        private bool UpgradeFiles()
+        {
+            bool changed = false;
             foreach (var listener in listeners ?? new List<ListenerConfiguration>())
             {
                 if (listener == null)
                     continue;
-                foreach (var selection in Selections(listener.files))
-                    yield return selection;
+                var shared = listener.files ?? new ListenerFiles();
+
                 foreach (var path in listener.paths ?? new List<RenderPath>())
-                    if (path != null)
-                        foreach (var selection in Selections(path.fileOverrides))
-                            yield return selection;
+                {
+                    if (path == null)
+                        continue;
+                    var own = path.fileOverrides ?? new ListenerFiles();
+                    if (path.UsesHRTF)
+                    {
+                        changed |= Take(ref path.hrtf, own.HRTF, shared.HRTF);
+                        changed |= Take(ref path.nearFieldFilter, own.nearFieldFilter, shared.nearFieldFilter);
+                    }
+                    else
+                    {
+                        ResourceSelection brir = path.brir;
+                        if (Take(ref brir, own.BRIR, shared.BRIR))
+                        {
+                            path.brir = (BRIRSelection)brir;
+                            changed = true;
+                        }
+                    }
+                    if (!own.IsEmpty)
+                    {
+                        path.fileOverrides = new ListenerFiles();
+                        changed = true;
+                    }
+                }
+
+                if (!shared.IsEmpty)
+                {
+                    listener.files = new ListenerFiles();
+                    changed = true;
+                }
             }
+            return changed;
         }
 
-        private static IEnumerable<(ResourceSelection, BRTResourceType)> Selections(ListenerFiles files)
+        // An empty selection takes a copy of the path's own old file, or else the listener's.
+        private static bool Take(ref ResourceSelection selection, ResourceSelection own, ResourceSelection listeners)
         {
-            if (files == null)
-                yield break;
-            if (files.HRTF != null) yield return (files.HRTF, BRTResourceType.HRTF);
-            if (files.nearFieldFilter != null) yield return (files.nearFieldFilter, BRTResourceType.NFC);
-            if (files.BRIR != null) yield return (files.BRIR, BRTResourceType.BRIR);
+            if (!IsEmpty(selection))
+                return false;
+            var from = !IsEmpty(own) ? own : listeners;
+            if (IsEmpty(from))
+                return false;
+            selection = from is BRIRSelection brir ? brir.Clone() : from.Clone();
+            return true;
         }
+
+        private static bool IsEmpty(ResourceSelection selection) => selection == null || selection.IsEmpty;
 
 #if UNITY_EDITOR
         /// <summary>
-        /// Finds files older configurations named, and lists each file's versions at other sample
-        /// rates as they are in the project now. Returns true if anything changed.
+        /// Gives every path its files, the package's until others are chosen, finds files older
+        /// configurations named, and lists each file's versions at other sample rates as they are
+        /// in the project now. Returns true if anything changed.
         /// </summary>
         public bool RefreshFilesInEditor()
         {
             bool changed = false;
+            foreach (var listener in listeners ?? new List<ListenerConfiguration>())
+                foreach (var path in listener?.paths ?? new List<RenderPath>())
+                {
+                    if (path == null)
+                        continue;
+                    if (path.UsesHRTF)
+                    {
+                        changed |= Default(ref path.hrtf, BRTResourceType.HRTF);
+                        changed |= Default(ref path.nearFieldFilter, BRTResourceType.NFC);
+                    }
+                    else
+                    {
+                        ResourceSelection brir = path.brir;
+                        if (Default(ref brir, BRTResourceType.BRIR))
+                        {
+                            path.brir = (BRIRSelection)brir;
+                            changed = true;
+                        }
+                    }
+                }
+
             foreach (var (selection, type) in FileSelections().ToList())
                 changed |= selection.RefreshInEditor(type);
             return changed;
+        }
+
+        private static bool Default(ref ResourceSelection selection, BRTResourceType type)
+        {
+            if (!IsEmpty(selection))
+                return false;
+            selection = SofaLibrary.DefaultSelection(type) ?? selection;
+            return !IsEmpty(selection);
         }
 #endif
 

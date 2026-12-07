@@ -109,6 +109,33 @@ namespace BRT
         }
 
         /// <summary>
+        /// What a new listener or BRIR path starts with: the package's 256-sample IRCAM 1008 HRTF,
+        /// its 1.95 m near-field filters (the HRTFs' measurement distance) and the library BRIR.
+        /// The HRTF and BRIR stay at 48 kHz, as the package's other versions differ in level.
+        /// Null if the project has no file of the type.
+        /// </summary>
+        public static ResourceSelection DefaultSelection(BRTResourceType type)
+        {
+            var (name, match) = type switch
+            {
+                BRTResourceType.HRTF => ("3DTI_HRTF_IRC1008_256s_48000Hz", false),
+                BRTResourceType.NFC => ("NearFieldCompensation_ILD_1.95m_48Khz", true),
+                BRTResourceType.BRIR => ("BRIR_Library_48000Hz", false),
+                _ => ("", true),
+            };
+            var file = OfType(type).FirstOrDefault(f => f.name == name && IsBundled(f))
+                       ?? OfType(type).FirstOrDefault(IsBundled)
+                       ?? OfType(type).FirstOrDefault();
+            if (file == null)
+                return null;
+
+            var selection = type == BRTResourceType.BRIR ? new BRIRSelection(file) : new ResourceSelection(file);
+            selection.matchOutputRate = match;
+            selection.RefreshInEditor(type);
+            return selection;
+        }
+
+        /// <summary>
         /// The file an older configuration named, e.g. "Foo_48000Hz.sofa" in Resources/Data/HRTF:
         /// the package's file of that name, otherwise one in the project. Null if there's none.
         /// </summary>

@@ -367,11 +367,11 @@ namespace BRT
                     string p = path.name;
                     string where = $"Path '{l}/{p}'";
 
-                    if (path.UsesHRTF && IsEmpty(path.HRTF(listener)))
+                    if (path.UsesHRTF && IsEmpty(path.hrtf))
                         Add(ProblemSeverity.Error, $"{where} has no HRTF, so it's silent.", l, p);
-                    if (path.UsesBRIR && IsEmpty(path.BRIR(listener)))
+                    if (path.UsesBRIR && IsEmpty(path.brir))
                         Add(ProblemSeverity.Error, $"{where} has no BRIR, so it's silent.", l, p);
-                    if (path.UsesHRTF && path.nearField && IsEmpty(path.NearFieldFilter(listener)))
+                    if (path.UsesHRTF && path.nearField && IsEmpty(path.nearFieldFilter))
                         Add(ProblemSeverity.Warning, $"{where} has near field on but no near-field filter, so near field is off.", l, p);
 
                     if (!path.UsesHRTF)
@@ -465,19 +465,19 @@ namespace BRT
 
                     if (path.UsesHRTF)
                     {
-                        LoadResource(BRTResourceType.HRTF, path.HRTF(listener), modelID,
+                        LoadResource(BRTResourceType.HRTF, path.hrtf, modelID,
                             file => NativePluginWrapper.BRTLoadHRTF(modelID, file));
 
                         // Near-field compensation needs a filter at the output rate; without one it's off.
                         if (path.nearField)
-                            nearFieldAvailable = LoadResource(BRTResourceType.NFC, path.NearFieldFilter(listener), modelID,
+                            nearFieldAvailable = LoadResource(BRTResourceType.NFC, path.nearFieldFilter, modelID,
                                 file => NativePluginWrapper.BRTLoadNearFieldCompensationFilter(modelID, file)).IsLoaded;
                         else
                             Forget(modelID, BRTResourceType.NFC);
                     }
                     else
                     {
-                        var brir = path.BRIR(listener);
+                        var brir = path.brir;
                         var window = brir?.window.ToNative() ?? default;
                         LoadResource(BRTResourceType.BRIR, brir, modelID,
                             file => NativePluginWrapper.BRTLoadBRIR(modelID, file, ref window),

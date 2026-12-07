@@ -15,26 +15,30 @@ namespace BRT
         /// <summary>Unique in the configuration. Also the BRT listener ID.</summary>
         public string name = "Listener";
 
-        /// <summary>Files every path uses unless it overrides them.</summary>
-        public ListenerFiles files = new ListenerFiles();
+        /// <summary>
+        /// Older configurations: files the listener's paths used unless they had their own.
+        /// BRTConfiguration.Upgrade moves them to the paths.
+        /// </summary>
+        [HideInInspector] public ListenerFiles files = new ListenerFiles();
 
         public List<RenderPath> paths = new List<RenderPath>();
 
         public RenderPath FindPath(string pathName) => paths?.Find(p => p != null && p.name == pathName);
     }
 
-    /// <summary>The HRTF, near-field compensation filter and BRIR a listener's paths use.</summary>
+    /// <summary>
+    /// Older configurations: files a listener's paths used (ListenerConfiguration.files), and a
+    /// path's own instead (RenderPath.fileOverrides). Now each path has its files.
+    /// </summary>
     [Serializable]
     public class ListenerFiles
     {
-        /// <summary>Used by HRTF paths.</summary>
         public ResourceSelection HRTF = new ResourceSelection();
-
-        /// <summary>Used by HRTF paths with near field on.</summary>
         public ResourceSelection nearFieldFilter = new ResourceSelection();
-
-        /// <summary>Used by BRIR paths.</summary>
         public BRIRSelection BRIR = new BRIRSelection();
+
+        public bool IsEmpty => (HRTF == null || HRTF.IsEmpty) && (nearFieldFilter == null || nearFieldFilter.IsEmpty) &&
+                               (BRIR == null || BRIR.IsEmpty);
     }
 
     /// <summary>A BRIR file, with fades applied when it's loaded (see BRIRWindow).</summary>
@@ -137,8 +141,17 @@ namespace BRT
         [Tooltip("HRTF paths only.")]
         public bool parallaxCorrection = true;
 
-        /// <summary>Files this path uses instead of its listener's. Empty selections use the listener's.</summary>
-        public ListenerFiles fileOverrides = new ListenerFiles();
+        /// <summary>HRTF paths only.</summary>
+        public ResourceSelection hrtf = new ResourceSelection();
+
+        /// <summary>HRTF paths only. Used while near field is on.</summary>
+        public ResourceSelection nearFieldFilter = new ResourceSelection();
+
+        /// <summary>BRIR paths only: the measured room this path renders.</summary>
+        public BRIRSelection brir = new BRIRSelection();
+
+        /// <summary>Older configurations: files this path used instead of its listener's. BRTConfiguration.Upgrade moves them.</summary>
+        [HideInInspector] public ListenerFiles fileOverrides = new ListenerFiles();
 
         /// <summary>HRTF paths only. Sources reach the path through each of these; with none, directly.</summary>
         public List<PathEnvironment> environments = new List<PathEnvironment>();
@@ -146,13 +159,6 @@ namespace BRT
         public bool UsesHRTF => model.UsesHRTF();
         public bool UsesBRIR => model.UsesBRIR();
 
-        /// <summary>The files this path uses: its overrides, otherwise its listener's.</summary>
-        public ResourceSelection HRTF(ListenerConfiguration listener) => Pick(fileOverrides?.HRTF, listener.files?.HRTF);
-        public ResourceSelection NearFieldFilter(ListenerConfiguration listener) => Pick(fileOverrides?.nearFieldFilter, listener.files?.nearFieldFilter);
-        public BRIRSelection BRIR(ListenerConfiguration listener) => (BRIRSelection)Pick(fileOverrides?.BRIR, listener.files?.BRIR);
-
-        private static ResourceSelection Pick(ResourceSelection own, ResourceSelection listeners) =>
-            own != null && !own.IsEmpty ? own : listeners;
 
         internal ListenerModelParameters ToNative(bool nearFieldAvailable) => new ListenerModelParameters
         {

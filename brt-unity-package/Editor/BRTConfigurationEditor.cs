@@ -117,6 +117,8 @@ namespace BRT.Editor
                 foreach (var edit in pendingEdits.ToList())
                     edit(Config);
                 pendingEdits.Clear();
+                // New listeners and BRIR paths start with the package's files
+                Config.RefreshFilesInEditor();
                 EditorUtility.SetDirty(Config);
             }
 
@@ -227,13 +229,13 @@ namespace BRT.Editor
         {
             if (path.UsesHRTF)
             {
-                yield return (BRTResourceType.HRTF, path.HRTF(listener));
+                yield return (BRTResourceType.HRTF, path.hrtf);
                 if (path.nearField)
-                    yield return (BRTResourceType.NFC, path.NearFieldFilter(listener));
+                    yield return (BRTResourceType.NFC, path.nearFieldFilter);
             }
             else
             {
-                yield return (BRTResourceType.BRIR, path.BRIR(listener));
+                yield return (BRTResourceType.BRIR, path.brir);
             }
         }
 
@@ -500,9 +502,6 @@ namespace BRT.Editor
         private void AddListener() => Edit(c =>
         {
             var listener = new ListenerConfiguration { name = UniqueName("Listener", c.listeners.Select(x => x?.name)) };
-            var first = c.listeners.FirstOrDefault(x => x != null);
-            if (first != null)
-                listener.files = Clone(first.files);
             listener.paths.Add(new RenderPath());
             c.listeners.Add(listener);
             Select(Node.ForListener(c.listeners.Count - 1));
@@ -511,7 +510,16 @@ namespace BRT.Editor
         private void AddPath(int l, PathModel model) => Edit(c =>
         {
             var paths = c.listeners[l].paths;
-            paths.Add(new RenderPath { model = model, name = UniqueName(model.UsesHRTF() ? "HRTF" : "BRIR", paths.Select(p => p?.name)) });
+            var path = new RenderPath { model = model, name = UniqueName(model.UsesHRTF() ? "HRTF" : "BRIR", paths.Select(p => p?.name)) };
+            // Starts with the files of the listener's first path of its kind, if it has one
+            var like = paths.FirstOrDefault(p => p != null && p.UsesHRTF == model.UsesHRTF());
+            if (like != null)
+            {
+                path.hrtf = like.hrtf?.Clone() ?? path.hrtf;
+                path.nearFieldFilter = like.nearFieldFilter?.Clone() ?? path.nearFieldFilter;
+                path.brir = like.brir?.Clone() ?? path.brir;
+            }
+            paths.Add(path);
             Select(Node.ForPath(l, paths.Count - 1));
         });
 
@@ -688,28 +696,6 @@ namespace BRT.Editor
                 else if (GUI.Button(new Rect(rect.x, rect.y, 100, rect.height), "Make active", EditorStyles.miniButton))
                     activeListener.stringValue = listener.name;
             }
-
-            // Only the files its paths use are shown.
-            var paths = listener.paths.Where(p => p != null).ToList();
-            bool hrtf = paths.Any(p => p.UsesHRTF && IsEmpty(p.fileOverrides?.HRTF));
-            bool nearField = paths.Any(p => p.UsesHRTF && p.nearField && IsEmpty(p.fileOverrides?.nearFieldFilter));
-            bool brir = paths.Any(p => p.UsesBRIR && IsEmpty(p.fileOverrides?.BRIR));
-
-            EditorGUILayout.Space(10);
-            SectionLabel("Files", "Used by every path of this listener that doesn't have its own.");
-            if (!hrtf && !nearField && !brir)
-                EditorGUILayout.LabelField(" ", "No path uses the listener's files.", EditorStyles.miniLabel);
-
-            var files = prop.FindPropertyRelative("files");
-            if (hrtf)
-                DrawFile("HRTF", files.FindPropertyRelative("HRTF"), BRTResourceType.HRTF, null);
-            if (nearField)
-                DrawFile("Near-field filter", files.FindPropertyRelative("nearFieldFilter"), BRTResourceType.NFC, null);
-            if (brir)
-            {
-                DrawFile("BRIR", files.FindPropertyRelative("BRIR"), BRTResourceType.BRIR, null);
-                DrawWindow(files.FindPropertyRelative("BRIR"));
-            }
         }
 
         private void DrawPath(int l, int p)
@@ -755,21 +741,19 @@ namespace BRT.Editor
             }
             Toggles(prop, options);
 
+            // The path's files. A near-field filter is kept while near field is off, but not shown.
             EditorGUILayout.Space(10);
-            SectionLabel("Files", "This path uses its listener's files unless you choose others here.");
-            var own = prop.FindPropertyRelative("fileOverrides");
+            SectionLabel("Files", null);
             if (path.UsesHRTF)
             {
-                DrawFile("HRTF", own.FindPropertyRelative("HRTF"), BRTResourceType.HRTF, listener.files?.HRTF ?? new ResourceSelection());
+                DrawFile("HRTF", prop.FindPropertyRelative("hrtf"), BRTResourceType.HRTF);
                 if (path.nearField)
-                    DrawFile("Near-field filter", own.FindPropertyRelative("nearFieldFilter"), BRTResourceType.NFC,
-                        listener.files?.nearFieldFilter ?? new ResourceSelection());
+                    DrawFile("Near-field filter", prop.FindPropertyRelative("nearFieldFilter"), BRTResourceType.NFC);
             }
             else
             {
-                DrawFile("BRIR", own.FindPropertyRelative("BRIR"), BRTResourceType.BRIR, listener.files?.BRIR ?? new BRIRSelection());
-                if (!IsEmpty(path.fileOverrides?.BRIR))
-                    DrawWindow(own.FindPropertyRelative("BRIR"));
+                DrawFile("BRIR", prop.FindPropertyRelative("brir"), BRTResourceType.BRIR);
+                DrawWindow(prop.FindPropertyRelative("brir"));
             }
 
             if (path.UsesHRTF)
@@ -961,9 +945,9 @@ namespace BRT.Editor
 
         // A file on one line: the data (its versions at different sample rates are one choice), the
         // rate it'll be used at and an icon if there's anything to know, with a line below for
-        // problems. With inherited set, the empty choice is "the listener's" and stands for that
-        // file. Below a file of its own, which version to load.
-        private static void DrawFile(string label, SerializedProperty selectionProp, BRTResourceType type, ResourceSelection inherited)
+        // problems. Below it, which version to load. There's no empty choice: every listener has an
+        // HRTF and every BRIR path a BRIR, starting with the package's.
+        private static void DrawFile(string label, SerializedProperty selectionProp, BRTResourceType type)
         {
             Styles.Init();
             var assetProp = selectionProp.FindPropertyRelative("asset");
@@ -973,23 +957,19 @@ namespace BRT.Editor
 
             var selection = ToSelection(selectionProp);
             var own = selection.asset;
-            bool hasOwn = !selection.IsEmpty;
-            var effective = hasOwn ? selection : inherited;
-            var status = Plan(type, effective);
+            var status = Plan(type, selection);
             int level = LevelOf(status);
 
-            string noneLabel = inherited == null ? "None"
-                : inherited.IsEmpty ? "Listener's (none)" : $"Listener's ({GroupName(inherited.Name)})";
-
-            var options = new List<string> { noneLabel };
-            options.AddRange(groups.Select(GroupLabel));
-            int group = own != null ? groups.FindIndex(g => Array.IndexOf(g, own) >= 0) : -1;
-            int index = group + 1;
-            if (hasOwn && group < 0)
+            // A file that's been deleted, or that an older configuration named and isn't in the
+            // project, shows as missing until another is chosen.
+            var options = groups.Select(GroupLabel).ToList();
+            int index = own != null ? groups.FindIndex(g => Array.IndexOf(g, own) >= 0) : -1;
+            if (index < 0 && !selection.IsEmpty)
             {
                 options.Add($"{selection.Name} (missing)");
                 index = options.Count - 1;
             }
+            int group = index < groups.Count ? index : -1;
 
             const float rateWidth = 56, iconWidth = 18;
             var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent(label, AddingFiles(type)));
@@ -998,17 +978,12 @@ namespace BRT.Editor
 
             var popupRect = new Rect(rect.x, rect.y, rect.width - rateWidth - iconWidth - 4, rect.height);
             int chosen = EditorGUI.Popup(popupRect, index, options.ToArray());
-            if (chosen != index)
-            {
-                if (chosen == 0)
-                    SetFile(selectionProp, null);
-                else if (chosen - 1 < groups.Count)
-                    SetFile(selectionProp, PreferredVersion(groups[chosen - 1]));
-            }
+            if (chosen != index && chosen >= 0 && chosen < groups.Count)
+                SetFile(selectionProp, PreferredVersion(groups[chosen]));
 
             if (status.use != ResourceUse.NotSelected && status.use != ResourceUse.Failed)
             {
-                var used = status.usedFile != null ? status.usedFile : effective?.asset;
+                var used = status.usedFile != null ? status.usedFile : selection.asset;
                 var info = BRTSystem.GetResourceInfo(used);
                 string rate = status.fileSampleRate > 0 ? $"{status.fileSampleRate / 1000f:0.#} kHz" : "";
                 string tooltip = info.IsValid ? $"{AssetDatabase.GetAssetPath(used)}\n{Describe(info)}\n{status.message}" : status.message;
@@ -1395,10 +1370,9 @@ namespace BRT.Editor
             var parts = new List<string> { ModelLabel(path.model), $"gain {path.gain:0.##}" };
             if (path.UsesHRTF && path.nearField)
                 parts.Add("near field");
-            if (path.UsesBRIR && path.fileOverrides?.BRIR != null && !path.fileOverrides.BRIR.IsEmpty)
-                parts.Add("own BRIR");
-            if (path.UsesHRTF && path.fileOverrides?.HRTF != null && !path.fileOverrides.HRTF.IsEmpty)
-                parts.Add("own HRTF");
+            var file = path.UsesHRTF ? path.hrtf : path.brir;
+            if (!IsEmpty(file))
+                parts.Add(GroupName(file.Name));
             if (!path.enabled)
                 parts.Add("off");
             return string.Join(" · ", parts);

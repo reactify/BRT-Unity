@@ -16,17 +16,23 @@ MonoBehaviour:
   - name: Listener
     files:
       HRTF:
-        file: 3DTI_HRTF_IRC1008_256s_48000Hz.sofa
-        matchOutputRate: 0
-        alternatives: []
-      nearFieldFilter:
-        file: NearFieldCompensation_ILD_1.5m_48Khz.sofa
+        asset: {fileID: 0}
         matchOutputRate: 1
-        alternatives: []
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
       BRIR:
-        file: BRIR_Library_48000Hz.sofa
-        matchOutputRate: 0
-        alternatives: []
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
         window:
           fadeInMs: 0
           fadeInRampMs: 0
@@ -43,19 +49,50 @@ MonoBehaviour:
       nearField: 1
       itd: 1
       parallaxCorrection: 1
+      hrtf:
+        asset: {fileID: 2600958516294668377, guid: 20931b43b807f4af88798c2d35b2d60c, type: 3}
+        matchOutputRate: 0
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 2600958516294668377, guid: 50b3071a8fad044f2a8c9346264b3a65, type: 3}
+        matchOutputRate: 1
+        versions:
+        - {fileID: 2600958516294668377, guid: 6ac28e79b6176443a8544dd7b84f6e71, type: 3}
+        - {fileID: 2600958516294668377, guid: 504b2f12bd9d348afa15fe2ff449dcb3, type: 3}
+        oldName: 
+        oldAlternatives: []
+      brir:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
       fileOverrides:
         HRTF:
-          file: 
+          asset: {fileID: 0}
           matchOutputRate: 1
-          alternatives: []
+          versions: []
+          oldName: 
+          oldAlternatives: []
         nearFieldFilter:
-          file: 
+          asset: {fileID: 0}
           matchOutputRate: 1
-          alternatives: []
+          versions: []
+          oldName: 
+          oldAlternatives: []
         BRIR:
-          file: 
+          asset: {fileID: 0}
           matchOutputRate: 1
-          alternatives: []
+          versions: []
+          oldName: 
+          oldAlternatives: []
           window:
             fadeInMs: 0
             fadeInRampMs: 0
@@ -72,19 +109,48 @@ MonoBehaviour:
       nearField: 1
       itd: 1
       parallaxCorrection: 1
+      hrtf:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      brir:
+        asset: {fileID: 2600958516294668377, guid: 9ac7d30fc6d9adc4da7b24ac34b5cb7a, type: 3}
+        matchOutputRate: 0
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
       fileOverrides:
         HRTF:
-          file: 
+          asset: {fileID: 0}
           matchOutputRate: 1
-          alternatives: []
+          versions: []
+          oldName: 
+          oldAlternatives: []
         nearFieldFilter:
-          file: 
+          asset: {fileID: 0}
           matchOutputRate: 1
-          alternatives: []
+          versions: []
+          oldName: 
+          oldAlternatives: []
         BRIR:
-          file: 
+          asset: {fileID: 0}
           matchOutputRate: 1
-          alternatives: []
+          versions: []
+          oldName: 
+          oldAlternatives: []
           window:
             fadeInMs: 0
             fadeInRampMs: 0
