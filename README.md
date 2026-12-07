@@ -50,7 +50,7 @@ The package includes three configurations:
 | --- | --- |
 | `BRTHRTFOnly` | One HRTF path. |
 | `BRTSDNRoom` | One HRTF path with an SDN room. |
-| `BRTDefault` | An HRTF path for the direct sound and a BRIR path for the room. |
+| `BRTDefault` | An HRTF path for the direct sound and a BRIR path for the room, with the BRIR's direct sound faded out. |
 
 Choose the project's configuration in **BRT > Spatializer**. In Play mode, changes there apply immediately. From code, use `BRTSystem.SetConfig(configuration)`.
 

@@ -42,7 +42,7 @@ MonoBehaviour:
     - name: HRTF
       model: 1
       enabled: 1
-      gain: 0.5
+      gain: 1
       spatialization: 1
       interpolation: 1
       distanceAttenuation: 1
@@ -128,8 +128,8 @@ MonoBehaviour:
         oldName: 
         oldAlternatives: []
         window:
-          fadeInMs: 0
-          fadeInRampMs: 0
+          fadeInMs: 11.5
+          fadeInRampMs: 1
           fadeOutMs: 0
           fadeOutRampMs: 0
       fileOverrides:
