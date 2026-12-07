@@ -718,10 +718,21 @@ namespace BRT.Editor
             DetailHeader($"Path '{path.name}'", "BRT listener model");
             EditorGUILayout.DelayedTextField(prop.FindPropertyRelative("name"), new GUIContent("Name"));
 
+            // HRTF or BRIR is chosen when the path is added: they're different kinds of path (an
+            // anechoic HRTF with environments, or a measured room), so only the processing changes.
+            string kind = path.UsesHRTF ? "HRTF" : "BRIR";
+            EditorGUILayout.LabelField(new GUIContent("Renders with", path.UsesHRTF
+                    ? "Chosen when the path was added. To render with a BRIR, add a BRIR path to the listener."
+                    : "Chosen when the path was added. To render with an HRTF, add an HRTF path to the listener."),
+                new GUIContent(path.UsesHRTF ? "HRTF" : "BRIR: the measured room"));
+
             var model = prop.FindPropertyRelative("model");
-            var models = (PathModel[])Enum.GetValues(typeof(PathModel));
-            model.intValue = EditorGUILayout.IntPopup(new GUIContent("Renders with", "How this path renders each source."), model.intValue,
-                models.Select(m => new GUIContent(ModelLabel(m), ModelTooltip(m))).ToArray(), models.Select(m => (int)m).ToArray());
+            var models = path.UsesHRTF
+                ? new[] { PathModel.DirectHRTF, PathModel.AmbisonicHRTF }
+                : new[] { PathModel.DirectBRIR, PathModel.AmbisonicBRIR };
+            model.intValue = EditorGUILayout.IntPopup(new GUIContent("Processing", $"How this path applies the {kind} to each source."), model.intValue,
+                models.Select(m => new GUIContent(m == models[0] ? "Direct" : "Ambisonic", ModelTooltip(m))).ToArray(),
+                models.Select(m => (int)m).ToArray());
 
             EditorGUILayout.PropertyField(prop.FindPropertyRelative("enabled"));
             EditorGUILayout.Slider(prop.FindPropertyRelative("gain"), 0f, 2f, new GUIContent("Gain"));
