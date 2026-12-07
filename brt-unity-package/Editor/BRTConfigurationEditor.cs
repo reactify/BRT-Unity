@@ -107,6 +107,19 @@ namespace BRT.Editor
 
         public override void OnInspectorGUI()
         {
+            // Structural edits change which controls are drawn, so they're applied only before a
+            // layout pass. Applied after one, the repaint that follows would draw controls the
+            // layout didn't count.
+            if (pendingEdits.Count > 0 && Event.current.type == EventType.Layout)
+            {
+                serializedObject.ApplyModifiedProperties();
+                Undo.RecordObject(Config, "Edit BRT configuration");
+                foreach (var edit in pendingEdits.ToList())
+                    edit(Config);
+                pendingEdits.Clear();
+                EditorUtility.SetDirty(Config);
+            }
+
             serializedObject.Update();
             Analyse();
             KeepSelectionValid();
@@ -118,17 +131,6 @@ namespace BRT.Editor
             DrawDetail();
 
             serializedObject.ApplyModifiedProperties();
-
-            if (pendingEdits.Count > 0)
-            {
-                Undo.RecordObject(Config, "Edit BRT configuration");
-                foreach (var edit in pendingEdits.ToList())
-                    edit(Config);
-                pendingEdits.Clear();
-                EditorUtility.SetDirty(Config);
-                serializedObject.Update();
-                GUI.changed = true;
-            }
         }
 
         // --------------------------------------------------------------------
@@ -488,6 +490,7 @@ namespace BRT.Editor
         // Structural edits
         // --------------------------------------------------------------------
 
+        // Queues a change to the configuration's structure, applied before the next layout pass.
         private void Edit(Action<BRTConfiguration> edit)
         {
             pendingEdits.Add(edit);
