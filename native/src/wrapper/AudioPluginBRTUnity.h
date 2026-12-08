@@ -105,6 +105,15 @@ void BRTReconnectAllSoundSources();
 UNITY_AUDIODSP_EXPORT_API
 void BRTSetSourceRouting (const char* soundSourceID, const char* listenerID, const char* excludedModelIDs);
 
+/**
+ * Adds BRT's binaural mix to an interleaved stereo block of the AudioListener's output, from its
+ * OnAudioFilterRead; caller identifies the AudioListener. Does nothing while a BRT Manager mixer
+ * effect renders BRT instead, if another AudioListener has rendered this block, or if the block
+ * doesn't match the BRT instance's sample rate and buffer size.
+ */
+UNITY_AUDIODSP_EXPORT_API
+void BRTRenderListenerOutput (float* buffer, int length, int channels, int sampleRate, int caller);
+
 #ifdef __cplusplus
 }
 #endif

@@ -13,6 +13,37 @@ void BRTSpatializerResetIfNeeded (int sampleRate, int dspBufferSize)
     BRTLibraryWrapper::initOrReplace (sampleRate, dspBufferSize);
 }
 
+void BRTRenderListenerOutput (float* buffer, int length, int channels, int sampleRate, int caller)
+{
+    // A BRT Manager rendered since the last block: it's in use, so leave the rendering to it.
+    // Mixers are processed before the listener, so it has run for this block if it's running.
+    static uint32_t managerBlocksSeen = 0;
+    const auto managerBlocks = BRTLibraryWrapper::managerBlocks.load (std::memory_order_relaxed);
+    if (managerBlocks != managerBlocksSeen)
+    {
+        managerBlocksSeen = managerBlocks;
+        return;
+    }
+
+    // With two AudioListeners enabled, Unity runs both in each block; only the first renders.
+    // Sources arrive before the listeners in each block, so a call with no new sources from
+    // another AudioListener than the last to render is the same block. With no sources playing,
+    // that can't be told from the next block, and the first block of the other one's tail is skipped.
+    static uint32_t sourceBlocksSeen = 0;
+    static int lastCaller = 0;
+    const auto sourceBlocks = BRTLibraryWrapper::sourceBlocks.load (std::memory_order_relaxed);
+    if (sourceBlocks == sourceBlocksSeen && caller != lastCaller)
+        return;
+    sourceBlocksSeen = sourceBlocks;
+    lastCaller = caller;
+
+    auto brt = BRTLibraryWrapper::instance();
+    if (buffer == nullptr || channels != 2 || ! brt || ! brt->isCompatible (sampleRate, length))
+        return;
+
+    brt->process (buffer, buffer, (unsigned int) length, 2, 2);
+}
+
 void BRTSpatializerDestroy()
 {
     BRT_Log (0, "BRTSpatializerDestroy");

@@ -190,6 +190,7 @@ ProcessCallback (UnityAudioEffectState* state, float* inbuffer, float* outbuffer
     s.sourceTransform = ComputeSourceTransformFromMatrix (state->spatializerdata->sourcematrix, data->scaleFactor);
     s.buffer = data->inMonoBuffer;
     SpatializerRegistry::instance().set (data->sourceID, std::move (s));
+    BRTLibraryWrapper::sourceBlocks.fetch_add (1, std::memory_order_relaxed);
     
     brt->setListenerTransform (ComputeListenerTransformFromMatrix (state->spatializerdata->listenermatrix, data->scaleFactor));
 

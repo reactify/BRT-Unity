@@ -3,6 +3,7 @@
 
 #define NOMINMAX
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <stack>
 #include "BRTLibrary.h"
@@ -49,6 +50,14 @@ public:
     bool isCompatible (int sampleRate, int bufferSize) const noexcept;
 
     void process (float* in, float* out, unsigned int len, int inCh, int outCh) noexcept;
+
+    // Blocks rendered by a BRT Manager mixer effect. While it renders, the AudioListener
+    // output (BRTRenderListenerOutput) leaves the rendering to it.
+    inline static std::atomic<uint32_t> managerBlocks { 0 };
+
+    // Blocks of sound sources received by the spatializer effects, which run before the
+    // AudioListener in each block (see BRTRenderListenerOutput).
+    inline static std::atomic<uint32_t> sourceBlocks { 0 };
     
     //==========================================================================
     bool createListener (const char* listenerID);

@@ -63,7 +63,7 @@ namespace BRTManager
 	int InternalRegisterEffectDefinition (UnityAudioEffectDefinition& definition)
 	{
 		definition.paramdefs = new UnityAudioParameterDefinition[P_NUM];
-        AudioPluginUtil::RegisterParameter (definition, "Mix", "", 0.0f, 1.0f, 0.5f,
+        AudioPluginUtil::RegisterParameter (definition, "Mix", "", 0.0f, 1.0f, 1.0f,
                            1.0f, 1.0f, P_MIX, "Ratio of spatializer output to dry input audio in output mix");
         AudioPluginUtil::RegisterParameter (definition, "Gain", "", 0.0f, 1.0f, 1.0f,
                            1.0f, 1.0f, P_GAIN, "Gain of dry audio in output mix");
@@ -116,6 +116,7 @@ namespace BRTManager
         }
         
         brt->process (inbuffer, outbuffer, length, inchannels, outchannels);
+        BRTLibraryWrapper::managerBlocks.fetch_add (1, std::memory_order_relaxed);
         
         EffectData* data = state->GetEffectData<EffectData>();
         

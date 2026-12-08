@@ -91,7 +91,9 @@ void BRTLibraryWrapper::process (float* inBuffer, float* outBuffer,
 {
     if (isSuspended())
     {
-        std::fill (outBuffer, outBuffer + length * outCh, 0.0f);
+        // Nothing to add while the graph is changed; the output passes through
+        if (inBuffer != outBuffer)
+            std::copy (inBuffer, inBuffer + length * outCh, outBuffer);
         return;
     }
     
