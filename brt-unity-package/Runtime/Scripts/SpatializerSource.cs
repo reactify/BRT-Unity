@@ -33,8 +33,9 @@ namespace BRT
         private int instanceId = -1;
         private string loadedDirectivity;
         private string warnedListener;
+        private bool spatialized;
 
-        /// <summary>The spatializer instance's ID in the plugin, or -1 before Start.</summary>
+        /// <summary>The spatializer instance's ID in the plugin, or -1 without one.</summary>
         public int InstanceId => instanceId;
 
         /// <summary>The listener that hears this source, or empty for every listener.</summary>
@@ -99,13 +100,14 @@ namespace BRT
 
         private void Start()
         {
-            RefreshInstanceId();
-            ApplyRouting();
-            ApplyDirectivity();
+            if (!SyncInstance(force: true) && audioSource.spatialize)
+                Debug.LogWarning("[BRT] Could not get the spatializer instance ID. Is the BRT spatializer selected?", this);
         }
 
         private void Update()
         {
+            SyncInstance();
+
             if (!showOrientation)
                 return;
 
@@ -143,10 +145,26 @@ namespace BRT
         private void OnGraphRebuilt()
         {
             if (audioSource == null) return;
-            RefreshInstanceId();
-            loadedDirectivity = null;
-            ApplyRouting();
-            ApplyDirectivity();
+            SyncInstance(force: true);
+        }
+
+        // Applies the settings to a new spatializer instance: Unity creates one, without them, when
+        // Spatialize is turned off and on, and IDs are reused. Returns whether there is an instance.
+        private bool SyncInstance(bool force = false)
+        {
+            bool wasSpatialized = spatialized;
+            spatialized = audioSource.spatialize;
+            int id = spatialized && audioSource.GetSpatializerFloat((int)SpatializerParameter.InstanceId, out float idFloat)
+                ? Mathf.RoundToInt(idFloat)
+                : -1;
+            if (force || id != instanceId || spatialized && !wasSpatialized)
+            {
+                instanceId = id;
+                loadedDirectivity = null;
+                ApplyRouting();
+                ApplyDirectivity();
+            }
+            return id >= 0;
         }
 
         private void ApplyRouting()
@@ -212,13 +230,5 @@ namespace BRT
             return directivity.RefreshInEditor(BRTResourceType.Directivity) | changed;
         }
 #endif
-
-        private void RefreshInstanceId()
-        {
-            if (audioSource.GetSpatializerFloat((int)SpatializerParameter.InstanceId, out float idFloat))
-                instanceId = Mathf.RoundToInt(idFloat);
-            else
-                Debug.LogWarning("[BRT] Could not get the spatializer instance ID. Is Spatialize on and the BRT spatializer selected?", this);
-        }
     }
 }
