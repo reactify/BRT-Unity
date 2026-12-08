@@ -45,6 +45,9 @@ namespace BRT
     {
         private static bool _initialized;
 
+        /// <summary>The spatializer plugin name BRT registers (Project Settings > Audio > Spatializer Plugin).</summary>
+        public const string SpatializerPluginName = "BRT Spatializer";
+
         private static BRTConfiguration _activeConfig;
 
         // The asset _activeConfig was copied from
@@ -145,7 +148,8 @@ namespace BRT
 
             if (!IsSpatializerActive())
             {
-                Logger.LogWarning("Spatializer not active, skipping initialization");
+                Logger.LogWarning($"BRT renders nothing: select '{SpatializerPluginName}' in Project Settings > Audio > " +
+                                  "Spatializer Plugin (BRT > Spatializer can do it for you).");
                 return;
             }
 
@@ -801,8 +805,7 @@ namespace BRT
         private static bool IsSpatializerActive()
         {
 #if UNITY_EDITOR || UNITY_STANDALONE || UNITY_IOS || UNITY_ANDROID
-            var name = AudioSettings.GetSpatializerPluginName();
-            return !string.IsNullOrEmpty(name);
+            return AudioSettings.GetSpatializerPluginName() == SpatializerPluginName;
 #else
             return false;
 #endif

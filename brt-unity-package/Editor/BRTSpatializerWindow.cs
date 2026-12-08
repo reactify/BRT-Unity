@@ -48,6 +48,7 @@ namespace BRT.Editor
         {
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);
             EditorGUILayout.Space(6);
+            BRTProjectSetup.Draw();
 
             if (_presets == null || _presets.Length == 0)
             {
