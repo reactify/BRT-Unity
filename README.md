@@ -22,6 +22,8 @@ The package can be added to a Unity project through Unity’s Package Manager.
 
 Unity will download the package and add it to the project.
 
+Then open **BRT > Spatializer**. It checks the project's audio settings, such as BRT being the spatializer plugin, and fixes them for you.
+
 ## Sample
 
 The package includes a sample scene demonstrating basic usage.
@@ -35,6 +37,8 @@ After adding the package to a Unity project, the sample can be imported from Pac
 
 The imported sample can then be opened from the project’s `Assets/Samples` directory.
 
+In Play mode, its toggles switch reverb, spatialization and a soak test that keeps adding and removing spheres.
+
 ## Configurations
 
 A configuration (**Create > BRT > Configuration**) describes what BRT builds:
@@ -42,7 +46,7 @@ A configuration (**Create > BRT > Configuration**) describes what BRT builds:
 - **Listeners**: all are built; you hear the **active** one.
 - **Paths**: each listener sums its paths. A path renders every source with an HRTF or a BRIR, directly or through ambisonics, and has its own files and options (near field, ITD, gain and so on).
 - **Environments**: free field, SDN or ISM, on HRTF paths only. They add a room's reflections.
-- **Rooms**: shoebox rooms with a material per surface, used by SDN and ISM environments.
+- **Rooms**: shoebox rooms with a material per surface, used by SDN and ISM environments. Rooms are centred on the scene's origin, and SDN is silent for sources and listeners outside the room.
 
 The package includes three configurations:
 
@@ -56,9 +60,17 @@ Choose the project's configuration in **BRT > Spatializer**. In Play mode, chang
 
 ## Sound sources
 
-Any AudioSource with **Spatialize** on is rendered by every path, once BRT is selected as the spatializer in **Project Settings > Audio**.
+Any AudioSource with **Spatialize** on is rendered by every path, with no mixer routing. To process BRT's mix with mixer effects, add the **BRT Manager** effect to a mixer group and route the sources to it.
 
-The optional **BRT > Spatializer Source** component sends a source to one listener, leaves out paths, and adds a directivity. Scripts can switch the heard listener with `BRTSystem.SetActiveListener(name)`.
+The optional **BRT > Spatializer Source** component sends a source to one listener, leaves out paths, and adds a directivity.
+
+## Listeners
+
+Listeners are at the AudioListener, and you hear the active one. From scripts:
+
+- `BRTSystem.SetActiveListener(name)` switches to another listener, with a short fade.
+- `BRTSystem.SetListenerTransform(name, transform)` puts a listener at a transform instead, such as a second camera.
+- `BRTSystem.SetListenerGain(name, gain)` mixes listeners. Listeners at 0 aren't rendered.
 
 ## SOFA files
 
