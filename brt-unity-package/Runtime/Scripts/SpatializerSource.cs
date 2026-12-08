@@ -26,7 +26,8 @@ namespace BRT
         [Tooltip("The directivity: a SOFA file imported as a directivity.")]
         [SerializeField] private ResourceSelection directivity = new ResourceSelection();
 
-        [Tooltip("Draw the source's axes in the Scene view while playing.")]
+        [Tooltip("Draw the direction the source faces, which its directivity depends on: forward in blue, up in green, " +
+                 "right in red. Shown in the Scene view, and in the Game view with Gizmos on.")]
         [SerializeField] private bool showOrientation;
 
         private AudioSource audioSource;
@@ -104,16 +105,23 @@ namespace BRT
                 Debug.LogWarning("[BRT] Could not get the spatializer instance ID. Is the BRT spatializer selected?", this);
         }
 
-        private void Update()
-        {
-            SyncInstance();
+        private void Update() => SyncInstance();
 
+        private void OnDrawGizmos()
+        {
             if (!showOrientation)
                 return;
 
-            Debug.DrawRay(transform.position, transform.forward * 2f, Color.red);
-            Debug.DrawRay(transform.position, transform.up * 2f, Color.green);
-            Debug.DrawRay(transform.position, transform.right * 2f, Color.blue);
+            var position = transform.position;
+            var forward = position + transform.forward * 2f;
+            Gizmos.color = Color.blue;
+            Gizmos.DrawLine(position, forward);
+            Gizmos.DrawLine(forward, forward - transform.forward * 0.3f + transform.right * 0.15f);
+            Gizmos.DrawLine(forward, forward - transform.forward * 0.3f - transform.right * 0.15f);
+            Gizmos.color = Color.green;
+            Gizmos.DrawLine(position, position + transform.up);
+            Gizmos.color = Color.red;
+            Gizmos.DrawLine(position, position + transform.right);
         }
 
         /// <summary>
