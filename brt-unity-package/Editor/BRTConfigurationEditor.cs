@@ -731,8 +731,10 @@ namespace BRT.Editor
             {
                 ("spatialization", "Spatialization", "Place each source at its direction. Off: sources are heard from the front."),
                 ("interpolation", "Interpolation", "Interpolate between the measured directions."),
-                ("distanceAttenuation", "Distance attenuation", "Sources get quieter with distance."),
             };
+            // HRTF paths leave distance to their environments (or Unity's volume rolloff)
+            if (path.UsesBRIR)
+                options.Add(("distanceAttenuation", "Distance attenuation", "Sources get quieter with distance."));
             if (path.UsesHRTF)
             {
                 options.Add(("nearField", "Near field", "Correct for sources closer than the HRTF's measurement distance. Needs a near-field filter."));
@@ -816,17 +818,22 @@ namespace BRT.Editor
             EditorGUILayout.Slider(prop.FindPropertyRelative("gain"), 0f, 2f, new GUIContent("Gain"));
 
             EditorGUILayout.Space(4);
-            var options = new List<(string, string, string)>
-            {
-                ("directPath", "Direct sound", "Render the sound that reaches the listener directly. With several environments on a path, usually only one should."),
-            };
+            // Only what each BRT model implements: free field renders the direct sound with these
+            // options; SDN always delays and attenuates its sound by distance (1/distance), and ISM
+            // renders only reflections.
+            var options = new List<(string, string, string)>();
+            if (current == EnvironmentType.SDN)
+                options.Add(("directPath", "Direct sound", "Render the sound that reaches the listener directly. With several environments on a path, usually only one should."));
             if (current != EnvironmentType.FreeField)
                 options.Add(("reverbPath", "Reflections", "Render the room's reflections."));
-            options.Add(("propagationDelay", "Propagation delay", "Delay sound by the time it takes to travel."));
-            options.Add(("distanceAttenuation", "Distance attenuation", "Sources get quieter with distance."));
+            if (current == EnvironmentType.FreeField)
+            {
+                options.Add(("propagationDelay", "Propagation delay", "Delay sound by the time it takes to travel."));
+                options.Add(("distanceAttenuation", "Distance attenuation", "Sources get quieter with distance."));
+            }
             Toggles(prop, options);
 
-            if (environment.distanceAttenuation)
+            if (current == EnvironmentType.FreeField && environment.distanceAttenuation)
                 EditorGUILayout.PropertyField(prop.FindPropertyRelative("distanceAttenuationDb"), new GUIContent("Attenuation (dB)",
                     "How much quieter a source gets each time its distance doubles. -6 dB follows the inverse square law."));
 

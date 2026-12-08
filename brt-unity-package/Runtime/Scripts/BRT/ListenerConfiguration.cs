@@ -132,6 +132,7 @@ namespace BRT
 
         public bool spatialization = true;
         public bool interpolation = true;
+        [Tooltip("BRIR paths only. HRTF paths leave distance to their environments, or to Unity's volume rolloff.")]
         public bool distanceAttenuation = true;
 
         [Tooltip("HRTF paths only. Needs a near-field compensation filter.")]
@@ -195,13 +196,15 @@ namespace BRT
         public bool enabled = true;
         public float gain = 1f;
 
-        [Tooltip("Render the direct sound. With several environments on a path, usually only one should.")]
+        [Tooltip("SDN only: render the direct sound. With several environments on a path, usually only one should.")]
         public bool directPath = true;
-        [Tooltip("Render the reflections.")]
+        [Tooltip("SDN and ISM only: render the reflections.")]
         public bool reverbPath = true;
+        [Tooltip("Free field only. SDN always delays sound by distance.")]
         public bool propagationDelay = true;
+        [Tooltip("Free field only. SDN always attenuates sound by 1/distance, and ISM by its own law.")]
         public bool distanceAttenuation = true;
-        [Tooltip("Attenuation per doubling of distance, in dB.")]
+        [Tooltip("Free field only: attenuation per doubling of distance, in dB.")]
         public float distanceAttenuationDb = -6.0206f;
 
         [Tooltip("SDN and ISM only: the name of one of the configuration's rooms.")]
