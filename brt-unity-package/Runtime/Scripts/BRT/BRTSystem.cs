@@ -268,6 +268,7 @@ namespace BRT
                 return;
 
             _builtStructure = Structure(_activeConfig);
+            BRTListenerOutput.SampleRate = AudioSettings.outputSampleRate;
 
             // Create the native instance here rather than waiting for the mixer effects, so
             // resources can be loaded before the scene's audio starts. The effects reuse the
@@ -754,9 +755,47 @@ namespace BRT
         // State
         // --------------------------------------------------------------------
 
+        /// <summary>Keeps BRT's output on the AudioListeners. Every frame, after Update.</summary>
+        internal static void Tick()
+        {
+            if (!_initialized)
+                return;
+            KeepListenerOutput();
+        }
+
+        // An enabled AudioListener with BRT's output (see BRTListenerOutput), and when to look again
+        private static BRTListenerOutput _output;
+        private static float _nextListenerSearch, _nextFailedSearch;
+
+        // Puts a BRTListenerOutput on every AudioListener, enabled or not, so switching cameras
+        // doesn't miss a block. Looks again when the enabled one goes, and every second for new ones.
+        private static void KeepListenerOutput()
+        {
+            bool current = _output != null && _output.isActiveAndEnabled && _output.TryGetComponent(out AudioListener enabled) && enabled.enabled;
+            float now = Time.unscaledTime;
+            if (current ? now < _nextListenerSearch : now < _nextFailedSearch)
+                return;
+            _nextListenerSearch = now + 1f;
+
+            _output = null;
+            foreach (var listener in UnityEngine.Object.FindObjectsByType<AudioListener>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (!listener.TryGetComponent(out BRTListenerOutput output))
+                {
+                    output = listener.gameObject.AddComponent<BRTListenerOutput>();
+                    output.hideFlags = HideFlags.HideInInspector | HideFlags.DontSave;
+                }
+                if (_output == null && listener.isActiveAndEnabled)
+                    _output = output;
+            }
+            if (_output == null)
+                _nextFailedSearch = now + 0.25f;
+        }
+
         private static void ClearState()
         {
             _initialized = false;
+            _output = null;
         }
 
         private static bool IsSpatializerActive()

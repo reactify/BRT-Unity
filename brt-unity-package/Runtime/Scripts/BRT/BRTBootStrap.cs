@@ -17,9 +17,12 @@ namespace BRT
             BRTSystem.ResetStatics();
         }
 
-        // Optional: ensure shutdown on quit (player only)
-        private class ShutdownHook : MonoBehaviour
+        // Keeps BRT's output on the AudioListeners, and shuts BRT down on quit. After Update, where
+        // cameras are usually switched.
+        private class Runner : MonoBehaviour
         {
+            private void LateUpdate() => BRTSystem.Tick();
+
             private void OnApplicationQuit()
             {
                 BRTSystem.Shutdown();
@@ -27,12 +30,12 @@ namespace BRT
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void CreateShutdownHook()
+        private static void CreateRunner()
         {
-            var go = new GameObject("BRTShutdownHook");
+            var go = new GameObject("BRT");
             Object.DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;
-            go.AddComponent<ShutdownHook>();
+            go.AddComponent<Runner>();
         }
     }
 }

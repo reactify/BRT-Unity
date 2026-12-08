@@ -44,6 +44,10 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern void BRTSpatializerDestroy();
 
+        /// <summary>Adds BRT's binaural mix to a block of an AudioListener's output, identified by caller. Audio thread.</summary>
+        [DllImport(DLL_NAME)]
+        public static extern void BRTRenderListenerOutput(float[] buffer, int length, int channels, int sampleRate, int caller);
+
         [DllImport(DLL_NAME)]
         public static extern bool BRTCreateListener(string listenerId);
         
