@@ -229,9 +229,12 @@ namespace BRT
 
             if (UsesRoom && roomData != null)
             {
-                parameters.roomLength = roomData.size.x;
-                parameters.roomWidth = roomData.size.y;
-                parameters.roomHeight = roomData.size.z;
+                // The native plugin builds BRT with Unity's axes, so its shoebox's length, width and
+                // height lie along Unity's x, y and z.
+                var worldSize = roomData.WorldSize;
+                parameters.roomLength = worldSize.x;
+                parameters.roomWidth = worldSize.y;
+                parameters.roomHeight = worldSize.z;
                 roomData.CopyAbsorption(parameters.wallAbsorptionCoefficients);
             }
 
@@ -246,8 +249,11 @@ namespace BRT
         public const int WallCount = 6;
         public const int BandCount = 9;
 
-        /// <summary>BRT's order of the walls.</summary>
+        /// <summary>The walls, in the order of <see cref="walls"/>. Front faces Unity's +z, left -x and the ceiling +y.</summary>
         public static readonly string[] WallNames = { "Front", "Left", "Right", "Back", "Floor", "Ceiling" };
+
+        // For each of BRT's walls (+x, +y, -y, -x, -z, +z, with Unity's axes), the index of ours.
+        private static readonly int[] NativeWallOrder = { 2, 5, 4, 1, 3, 0 };
 
         /// <summary>Centre frequencies of the absorption bands, in Hz.</summary>
         public static readonly float[] BandFrequencies = { 62.5f, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
@@ -255,10 +261,14 @@ namespace BRT
         /// <summary>Unique in the configuration.</summary>
         public string name = "Room";
 
-        [Tooltip("Length (front to back), width (left to right) and height, in metres.")]
+        [Tooltip("Length (front to back, along z), width (left to right, along x) and height (along y), in metres. " +
+                 "The room is centred on the scene's origin.")]
         public Vector3 size = new Vector3(6f, 5f, 3f);
 
-        /// <summary>Absorption of each wall, in BRT's order (see WallNames).</summary>
+        /// <summary>The room's extent along Unity's x, y and z axes: width, height and length. It's centred on the origin.</summary>
+        public Vector3 WorldSize => new Vector3(size.y, size.z, size.x);
+
+        /// <summary>Absorption of each wall, in the order of WallNames.</summary>
         public RoomWall[] walls = DefaultWalls();
 
         /// <summary>An ordinary room: plasterboard walls, a wooden floor and an acoustic tile ceiling.</summary>
@@ -313,14 +323,18 @@ namespace BRT
             return 0.161f * volume / (-area * Mathf.Log(1 - mean));
         }
 
+        // In BRT's order of the walls
         internal void CopyAbsorption(float[] destination)
         {
-            for (int wall = 0; wall < WallCount; wall++)
+            for (int nativeWall = 0; nativeWall < WallCount; nativeWall++)
+            {
+                int wall = NativeWallOrder[nativeWall];
                 for (int band = 0; band < BandCount; band++)
                 {
                     var bands = walls != null && wall < walls.Length ? walls[wall]?.absorption : null;
-                    destination[wall * BandCount + band] = bands != null && band < bands.Length ? Mathf.Clamp01(bands[band]) : 0f;
+                    destination[nativeWall * BandCount + band] = bands != null && band < bands.Length ? Mathf.Clamp01(bands[band]) : 0f;
                 }
+            }
         }
     }
 
