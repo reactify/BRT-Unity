@@ -1040,13 +1040,13 @@ namespace BRT.Editor
                 versionsProp.GetArrayElementAtIndex(i).objectReferenceValue = versions[i];
         }
 
-        // "Folder/Name  (44.1 · 48 · 96 kHz)": a group of files with the rates in their names, in a
-        // submenu for its folder.
+        // "Folder/Name  (44.1 · 48 · 96 kHz)": a group of files with their rates, in a submenu for
+        // its folder.
         private static string GroupLabel(SofaFile[] files)
         {
             string location = SofaLibrary.Location(files[0]);
             string name = (location.Length > 0 ? location + "/" : "") + GroupName(files[0].name);
-            var rates = files.Select(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate).Where(r => r > 0).Distinct().ToList();
+            var rates = files.Select(SofaLibrary.SampleRate).Where(r => r > 0).Distinct().ToList();
             return rates.Count == 0 ? name : $"{name}  ({string.Join(" · ", rates.Select(r => $"{r / 1000f:0.#}"))} kHz)";
         }
 
@@ -1054,7 +1054,7 @@ namespace BRT.Editor
 
         // The version made for the output rate, or else the highest rate, as resampling down loses less.
         private static SofaFile PreferredVersion(SofaFile[] versions) =>
-            versions.FirstOrDefault(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate == AudioSettings.outputSampleRate)
+            versions.FirstOrDefault(f => SofaLibrary.SampleRate(f) == AudioSettings.outputSampleRate)
             ?? versions[versions.Length - 1];
 
         // Which version of a file to load: the one for the output rate, or always one of them.
@@ -1071,7 +1071,7 @@ namespace BRT.Editor
             var options = new List<string> { "Matching the output rate" };
             options.AddRange(versions.Select(v =>
             {
-                int rate = BRTResourceCatalog.SplitSampleRate(v.name).sampleRate;
+                int rate = SofaLibrary.SampleRate(v);
                 return rate > 0 ? $"Always the {rate / 1000f:0.#} kHz file" : $"Always {v.name}";
             }));
             int index = matchProp.boolValue ? 0 : Array.IndexOf(versions, file) + 1;

@@ -175,7 +175,7 @@ namespace BRT.Editor
             if (chosen != index && chosen < groups.Count)
             {
                 var versions = groups[chosen];
-                var file = versions.FirstOrDefault(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate == AudioSettings.outputSampleRate)
+                var file = versions.FirstOrDefault(f => SofaLibrary.SampleRate(f) == AudioSettings.outputSampleRate)
                            ?? versions[versions.Length - 1];
                 assetProp.objectReferenceValue = file;
                 directivity.FindPropertyRelative("oldName").stringValue = "";

@@ -70,6 +70,16 @@ namespace BRT
             return folder;
         }
 
+        /// <summary>
+        /// The sample rate in a file's header, or 0 if it can't be read. Versions are grouped by the
+        /// rates in their names, but chosen and labelled by this one, as BRTSystem.PlanResource does.
+        /// </summary>
+        public static int SampleRate(SofaFile file)
+        {
+            var info = BRTSystem.GetResourceInfo(file);
+            return info.IsValid ? info.sampleRate : 0;
+        }
+
         /// <summary>The versions of a file's data: files in its folder named like it except for the sample rate, sorted by rate.</summary>
         public static SofaFile[] Versions(SofaFile file)
         {
@@ -83,7 +93,7 @@ namespace BRT
             string folder = Location(file);
             return OfType(file.Type)
                 .Where(f => f == file || Location(f) == folder && BRTResourceCatalog.SplitSampleRate(f.name) is var s && s.sampleRate != 0 && s.stem == stem)
-                .OrderBy(f => BRTResourceCatalog.SplitSampleRate(f.name).sampleRate)
+                .OrderBy(SampleRate)
                 .ThenBy(f => f.name, StringComparer.Ordinal)
                 .ToArray();
         }
