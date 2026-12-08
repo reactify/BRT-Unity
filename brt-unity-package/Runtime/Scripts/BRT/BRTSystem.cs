@@ -4,7 +4,6 @@ namespace BRT
     using System.Collections.Generic;
     using System.Linq;
     using UnityEngine;
-    using UnityEngine.SceneManagement;
 
     /// <summary>How a resource is used at the current output sample rate (see BRTSystem.PlanResource).</summary>
     public enum ResourceUse
@@ -101,11 +100,7 @@ namespace BRT
             AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
             AudioSettings.OnAudioConfigurationChanged += OnAudioConfigurationChanged;
 
-            // Each scene uses its own configuration or the project default (see BRTSettings).
-            SceneManager.activeSceneChanged -= OnActiveSceneChanged;
-            SceneManager.activeSceneChanged += OnActiveSceneChanged;
-
-            config ??= BRTSettings.ConfigurationFor(SceneManager.GetActiveScene());
+            config ??= BRTSettings.DefaultConfiguration();
             SetConfig(config, reset: true);
 
             _initialized = true;
@@ -118,7 +113,6 @@ namespace BRT
             // NativePluginWrapper.BRTSpatializerDestroy();
 
             AudioSettings.OnAudioConfigurationChanged -= OnAudioConfigurationChanged;
-            SceneManager.activeSceneChanged -= OnActiveSceneChanged;
 
             ClearState();
         }
@@ -130,18 +124,15 @@ namespace BRT
             _sourceConfig = null;
         }
 
-        /// <summary>Switches to the configuration <paramref name="scene"/> uses, unless it's already active.</summary>
-        public static void SetConfigForScene(Scene scene)
+        /// <summary>Switches to the project's configuration (BRT > Spatializer), unless it's already active.</summary>
+        public static void SetDefaultConfig()
         {
-            var config = BRTSettings.ConfigurationFor(scene);
+            var config = BRTSettings.DefaultConfiguration();
             if (config == null || config == _sourceConfig)
                 return;
 
-            Logger.LogInfo($"Scene '{scene.name}' uses configuration '{config.name}'");
             SetConfig(config, reset: true);
         }
-
-        private static void OnActiveSceneChanged(Scene previous, Scene next) => SetConfigForScene(next);
 
         // --------------------------------------------------------------------
         // Config entry point

@@ -1,7 +1,5 @@
 #if UNITY_EDITOR
 using UnityEditor;
-using UnityEditor.SceneManagement;
-using UnityEngine.SceneManagement;
 
 namespace BRT.Editor
 {
@@ -11,11 +9,10 @@ namespace BRT.Editor
         static BRTEditorLifecycle()
         {
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
-            EditorSceneManager.activeSceneChangedInEditMode += OnActiveSceneChangedInEditMode;
 
-            // Outside Play mode, the active configuration is the open scene's, so the BRT Spatializer
+            // Outside Play mode, the active configuration is the project's, so the BRT Spatializer
             // window shows it. Nothing is loaded until Play mode.
-            EditorApplication.delayCall += SelectConfigForActiveScene;
+            EditorApplication.delayCall += SelectDefaultConfig;
         }
 
         private static void OnPlayModeChanged(PlayModeStateChange state)
@@ -32,19 +29,17 @@ namespace BRT.Editor
                     break;
 
                 case PlayModeStateChange.EnteredEditMode:
-                    SelectConfigForActiveScene();
+                    SelectDefaultConfig();
                     break;
             }
         }
 
-        private static void OnActiveSceneChangedInEditMode(Scene previous, Scene next) => SelectConfigForActiveScene();
-
-        internal static void SelectConfigForActiveScene()
+        internal static void SelectDefaultConfig()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 return;
 
-            BRTSystem.SetConfigForScene(SceneManager.GetActiveScene());
+            BRTSystem.SetDefaultConfig();
         }
     }
 }

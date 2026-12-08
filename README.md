@@ -37,9 +37,9 @@ The imported sample can then be opened from the project’s `Assets/Samples` dir
 
 ## Choosing a configuration
 
-Open **BRT > Spatializer** and choose the **Project default** configuration, and optionally a different one for the open scene. The choice is saved in `Assets/Resources/BRTSettings.asset`, so builds use it too. Without it, every scene uses `BRTDefault`.
+Open **BRT > Spatializer** and choose the **Project default** configuration. The choice is saved in `Assets/Resources/BRTSettings.asset`, so builds use it too. Without it, BRT uses `BRTDefault`.
 
-When a scene loads, BRT switches to that scene's configuration. Code can switch at any time with `BRTSystem.SetConfig(configuration, reset: true)`; the next scene load switches again.
+Code can switch at any time with `BRTSystem.SetConfig(configuration, reset: true)`.
 
 Outside Play mode, the window edits the configuration asset itself and loads nothing. In Play mode it edits a live copy: changes apply immediately, reloading only the resources that changed, and **Revert** goes back to the asset.
 

@@ -2,13 +2,12 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace BRT.Editor
 {
     /// <summary>
-    /// Chooses the configuration each scene uses (the project default, or a scene's own, saved in
-    /// BRTSettings) and edits the active one: the asset outside Play mode, the live copy in Play mode.
+    /// Chooses the project's configuration (saved in BRTSettings) and edits the active one: the
+    /// asset outside Play mode, the live copy in Play mode.
     /// </summary>
     public class BRTSpatializerWindow : EditorWindow
     {
@@ -27,7 +26,7 @@ namespace BRT.Editor
             LoadPresets();
 
             if (BRTSystem.ActiveConfig == null)
-                BRTEditorLifecycle.SelectConfigForActiveScene();
+                BRTEditorLifecycle.SelectDefaultConfig();
         }
 
         private void OnDisable() => DestroyConfigEditor();
@@ -66,7 +65,7 @@ namespace BRT.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        // Which configuration the project and the open scene use.
+        // Which configuration the project uses.
         private void DrawConfigurationChoice()
         {
             EditorGUILayout.LabelField("Configuration", EditorStyles.boldLabel);
@@ -79,29 +78,11 @@ namespace BRT.Editor
                 Undo.RecordObject(settings, "Set BRT project default configuration");
                 settings.defaultConfiguration = chosenDefault;
                 Save(settings);
-                projectDefault = chosenDefault;
-                BRTSystem.SetConfigForScene(SceneManager.GetActiveScene());
-            }
-
-            var scene = SceneManager.GetActiveScene();
-            if (string.IsNullOrEmpty(scene.path))
-            {
-                EditorGUILayout.LabelField("This scene", "Save the scene to give it its own configuration.");
-            }
-            else
-            {
-                var own = BRTSettings.Load()?.OwnConfiguration(scene.path);
-                var defaultLabel = $"Project default ({(projectDefault != null ? projectDefault.name : "none")})";
-                var chosen = PresetPopup($"Scene '{scene.name}'", own, defaultLabel);
-                if (chosen != own)
-                {
-                    SetSceneConfiguration(scene.path, chosen);
-                    BRTSystem.SetConfigForScene(scene);
-                }
+                BRTSystem.SetDefaultConfig();
             }
 
             EditorGUILayout.LabelField(" ",
-                "Loading a scene switches to its configuration. Code can also switch with BRTSystem.SetConfig.",
+                "Used by every scene. Code can also switch with BRTSystem.SetConfig.",
                 EditorStyles.wordWrappedMiniLabel);
         }
 
@@ -187,19 +168,6 @@ namespace BRT.Editor
         // Settings
         // --------------------------------------------------------------------
 
-        private static void SetSceneConfiguration(string scenePath, BRTConfiguration configuration)
-        {
-            var settings = configuration != null ? GetOrCreateSettings() : BRTSettings.Load();
-            if (settings == null)
-                return;
-
-            Undo.RecordObject(settings, "Set BRT scene configuration");
-            settings.scenes.RemoveAll(s => s == null || s.scenePath == scenePath);
-            if (configuration != null)
-                settings.scenes.Add(new SceneConfiguration { scenePath = scenePath, configuration = configuration });
-            Save(settings);
-        }
-
         private static BRTSettings GetOrCreateSettings()
         {
             var settings = BRTSettings.Load();
@@ -212,7 +180,7 @@ namespace BRT.Editor
 
             settings = CreateInstance<BRTSettings>();
             AssetDatabase.CreateAsset(settings, $"{folder}/{BRTSettings.ResourceName}.asset");
-            Debug.Log($"[BRT] Created {folder}/{BRTSettings.ResourceName}.asset to store which configuration each scene uses.", settings);
+            Debug.Log($"[BRT] Created {folder}/{BRTSettings.ResourceName}.asset to store the project's configuration.", settings);
             return settings;
         }
 
