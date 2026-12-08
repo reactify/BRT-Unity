@@ -44,6 +44,20 @@ void BRTRenderListenerOutput (float* buffer, int length, int channels, int sampl
     brt->process (buffer, buffer, (unsigned int) length, 2, 2);
 }
 
+bool BRTSetListenerGain (const char* listenerID, float gain)
+{
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        return brtInstance->setListenerGain (listenerID, gain);
+    return false;
+}
+
+bool BRTSetListenerMatrix (const char* listenerID, const float* worldToLocal)
+{
+    if (auto brtInstance = BRTLibraryWrapper::instance())
+        return brtInstance->setListenerMatrix (listenerID, worldToLocal);
+    return false;
+}
+
 void BRTSpatializerDestroy()
 {
     BRT_Log (0, "BRTSpatializerDestroy");

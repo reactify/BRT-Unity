@@ -73,27 +73,68 @@ namespace BRT
         public static event Action<string> ActiveListenerChanged;
 
         /// <summary>
-        /// Makes a listener of the active configuration the one you hear. All listeners are built and
-        /// follow the AudioListener, so this switches at once, without rebuilding anything. The asset
-        /// isn't changed. Returns false if the configuration has no listener of that name.
+        /// Makes a listener of the active configuration the only one you hear, fading over 50 ms,
+        /// without rebuilding anything. The asset isn't changed. Returns false if the configuration
+        /// has no listener of that name.
         /// </summary>
         public static bool SetActiveListener(string listenerName)
         {
-            var listener = _activeConfig?.FindListener(listenerName);
-            if (listener == null || !ValidListeners(_activeConfig).Contains(listener))
-            {
-                Logger.LogWarning($"No listener '{listenerName}' in configuration '{_activeConfig?.name}' to make active.");
+            var listener = FindValidListener(listenerName, "make active");
+            if (listener == null)
                 return false;
-            }
 
             bool changed = _activeConfig.ActiveListener != listener;
+            // Before the active listener changes, which gives listeners without a gain theirs
+            foreach (var each in ValidListeners(_activeConfig))
+                ChangeGain(each, each == listener ? 1f : 0f);
             _activeConfig.activeListener = listenerName;
-            if (CanUsePlugin)
-                NativePluginWrapper.BRTSetActiveListener(listenerName);
             if (changed)
                 ActiveListenerChanged?.Invoke(listenerName);
             return true;
         }
+
+        /// <summary>
+        /// Sets how loud a listener of the active configuration is, fading over 50 ms: 1 for the
+        /// active listener and 0 for the others until changed. Listeners at 0 aren't rendered, so
+        /// they cost nothing. Use it to mix listeners, e.g. one at a transform (SetListenerTransform)
+        /// with the active one. SetActiveListener and switching configuration reset it. Returns false
+        /// if the configuration has no listener of that name.
+        /// </summary>
+        public static bool SetListenerGain(string listenerName, float gain)
+        {
+            var listener = FindValidListener(listenerName, "set the gain of");
+            if (listener == null)
+                return false;
+            ChangeGain(listener, gain);
+            return true;
+        }
+
+        /// <summary>How loud a listener of the active configuration is (see SetListenerGain).</summary>
+        public static float GetListenerGain(string listenerName) =>
+            _activeConfig?.FindListener(listenerName) is { } listener ? Gain(listener) : 0f;
+
+        /// <summary>
+        /// Puts a listener at a transform, e.g. a second camera or a microphone in the scene, and
+        /// keeps it there as it moves; null puts it back at the AudioListener, where listeners are
+        /// by default. Kept by name across configurations, and dropped when the transform is
+        /// destroyed. A listener is heard only if its gain is above 0 (see SetListenerGain).
+        /// </summary>
+        public static void SetListenerTransform(string listenerName, Transform transform)
+        {
+            if (string.IsNullOrEmpty(listenerName))
+                return;
+            if (transform != null)
+            {
+                _transforms[listenerName] = transform;
+                SendTransform(listenerName, transform);
+            }
+            else if (_transforms.Remove(listenerName) && CanUsePlugin)
+                NativePluginWrapper.BRTResetListenerMatrix(listenerName, IntPtr.Zero);
+        }
+
+        /// <summary>The transform a listener is at, or null if it's at the AudioListener.</summary>
+        public static Transform GetListenerTransform(string listenerName) =>
+            listenerName != null && _transforms.TryGetValue(listenerName, out var t) && t != null ? t : null;
 
         /// <summary>
         /// Sets which paths a sound source feeds: those of <paramref name="listener"/> (empty for
@@ -208,6 +249,8 @@ namespace BRT
             
             _sourceConfig = config;
             _activeConfig = UnityEngine.Object.Instantiate(config);
+            _gains.Clear();
+            _silencedAt.Clear();
             _activeConfig.name = config.name;
 
             bool oldModels = _activeConfig.HasOldModels;
@@ -489,27 +532,44 @@ namespace BRT
                             variant: brir != null ? WindowKey(brir.window) : "");
                     }
 
-                    var parameters = path.ToNative(nearFieldAvailable);
-                    NativePluginWrapper.BRTSetListenerModelParameters(modelID, ref parameters);
-
-                    foreach (var environment in ValidEnvironments(path))
-                    {
-                        var environmentParameters = environment.ToNative(_activeConfig.FindRoom(environment.room));
-                        NativePluginWrapper.BRTSetEnvironmentModelParameters(
-                            EnvironmentID(listener.name, path.name, environment.name), ref environmentParameters);
-                    }
+                    SendParameters(listener, path, nearFieldAvailable);
                 }
-            }
 
-            // The listener you hear; the others are processed too, ready to switch to.
-            var active = _activeConfig.ActiveListener;
-            if (active != null && ValidListeners(_activeConfig).Contains(active))
-                NativePluginWrapper.BRTSetActiveListener(active.name);
+                // How loud each listener is, and where those at transforms are
+                NativePluginWrapper.BRTSetListenerGain(listener.name, Gain(listener));
+                if (GetListenerTransform(listener.name) is { } transform)
+                    SendTransform(listener.name, transform);
+            }
 
             NativePluginWrapper.BRTReconnectAllSoundSources();
 
             // Free loaded files no path uses any more
             NativePluginWrapper.BRTTrimResourceCache();
+        }
+
+        // A path's and its environments' settings. Those of listeners not heard are switched off,
+        // so they aren't rendered.
+        private static void SendParameters(ListenerConfiguration listener, RenderPath path, bool nearFieldAvailable)
+        {
+            bool rendered = IsRendered(listener);
+            var parameters = path.ToNative(nearFieldAvailable);
+            parameters.enabled &= rendered;
+            NativePluginWrapper.BRTSetListenerModelParameters(ModelID(listener.name, path.name), ref parameters);
+
+            foreach (var environment in ValidEnvironments(path))
+            {
+                var environmentParameters = environment.ToNative(_activeConfig.FindRoom(environment.room));
+                environmentParameters.enabled &= rendered;
+                NativePluginWrapper.BRTSetEnvironmentModelParameters(
+                    EnvironmentID(listener.name, path.name, environment.name), ref environmentParameters);
+            }
+        }
+
+        private static void SendParameters(ListenerConfiguration listener)
+        {
+            foreach (var path in ValidPaths(listener))
+                SendParameters(listener, path, path.UsesHRTF && path.nearField &&
+                                               GetResourceStatus(listener.name, path.name, BRTResourceType.NFC).IsLoaded);
         }
 
         private static string WindowKey(BRIRWindow w) => $"{w.fadeInMs}/{w.fadeInRampMs}/{w.fadeOutMs}/{w.fadeOutRampMs}";
@@ -759,12 +819,90 @@ namespace BRT
         // State
         // --------------------------------------------------------------------
 
-        /// <summary>Keeps BRT's output on the AudioListeners. Every frame, after Update.</summary>
+        // Gains set by SetListenerGain and SetActiveListener; listeners without one use 1 if active, else 0
+        private static readonly Dictionary<string, float> _gains = new();
+
+        // When listeners were faded out: they're rendered until the fade ends
+        private static readonly Dictionary<string, float> _silencedAt = new();
+        private const float FadeOutSeconds = 0.1f;   // the native fade is 50 ms
+
+        // Listeners at transforms rather than the AudioListener, by name
+        private static readonly Dictionary<string, Transform> _transforms = new();
+
+        private static ListenerConfiguration FindValidListener(string listenerName, string what)
+        {
+            var listener = _activeConfig?.FindListener(listenerName);
+            if (listener != null && ValidListeners(_activeConfig).Contains(listener))
+                return listener;
+            Logger.LogWarning($"No listener '{listenerName}' in configuration '{_activeConfig?.name}' to {what}.");
+            return null;
+        }
+
+        private static float Gain(ListenerConfiguration listener) =>
+            _gains.TryGetValue(listener.name, out var gain) ? gain : listener == _activeConfig.ActiveListener ? 1f : 0f;
+
+        private static bool IsRendered(ListenerConfiguration listener) =>
+            Gain(listener) > 0f || _silencedAt.ContainsKey(listener.name);
+
+        private static void ChangeGain(ListenerConfiguration listener, float gain)
+        {
+            gain = Mathf.Max(0f, gain);
+            bool wasRendered = IsRendered(listener);
+            float old = Gain(listener);
+            _gains[listener.name] = gain;
+
+            if (gain > 0f)
+                _silencedAt.Remove(listener.name);
+            else if (old > 0f)
+                _silencedAt[listener.name] = Time.unscaledTime;
+
+            if (!CanUsePlugin)
+                return;
+            // Switch its paths on before it fades in; they're switched off once it has faded out (Tick)
+            if (gain > 0f && !wasRendered)
+                SendParameters(listener);
+            NativePluginWrapper.BRTSetListenerGain(listener.name, gain);
+        }
+
+        private static void SendTransform(string listenerName, Transform transform)
+        {
+            if (!CanUsePlugin)
+                return;
+            var matrix = transform.worldToLocalMatrix;
+            NativePluginWrapper.BRTSetListenerMatrix(listenerName, ref matrix);
+        }
+
+        private static readonly List<string> _done = new();
+
+        /// <summary>
+        /// Keeps BRT's output on the AudioListeners and listeners at their transforms, and stops
+        /// rendering listeners that have faded out. Every frame, after Update.
+        /// </summary>
         internal static void Tick()
         {
             if (!_initialized)
                 return;
             KeepListenerOutput();
+
+            _done.Clear();
+            foreach (var (name, transform) in _transforms)
+                if (transform != null)
+                    SendTransform(name, transform);
+                else
+                    _done.Add(name);
+            foreach (var name in _done)
+                SetListenerTransform(name, null);
+
+            _done.Clear();
+            foreach (var (name, since) in _silencedAt)
+                if (Time.unscaledTime - since >= FadeOutSeconds)
+                    _done.Add(name);
+            foreach (var name in _done)
+            {
+                _silencedAt.Remove(name);
+                if (_activeConfig?.FindListener(name) is { } listener && CanUsePlugin && ValidListeners(_activeConfig).Contains(listener))
+                    SendParameters(listener);
+            }
         }
 
         // An enabled AudioListener with BRT's output (see BRTListenerOutput), and when to look again
@@ -800,6 +938,9 @@ namespace BRT
         {
             _initialized = false;
             _output = null;
+            _gains.Clear();
+            _silencedAt.Clear();
+            _transforms.Clear();
         }
 
         private static bool IsSpatializerActive()

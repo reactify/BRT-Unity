@@ -37,6 +37,9 @@ BRTLibraryWrapper::BRTLibraryWrapper (int sampleRate_, int bufferSize_)
 
     outLeftBuffer.resize (bufferSize);
     outRightBuffer.resize (bufferSize);
+
+    // Listener gains fade over 50 ms
+    gainStep = 1.0f / (0.05f * (float) std::max (1, sampleRate));
     
     auto& errorHandler = Common::CErrorHandler::Instance();
     errorHandler.SetAssertMode (ASSERT_MODE_EMPTY);
@@ -109,18 +112,44 @@ void BRTLibraryWrapper::process (float* inBuffer, float* outBuffer,
         source->SetBuffer (s.buffer);
     }
 
-    brtManager.ProcessAll();
+    auto listeners = std::atomic_load_explicit (&allListeners, std::memory_order_acquire);
 
-    auto localListener = getListener();
-    if (localListener != nullptr)
+    // Listeners placed at their own transforms; skipped this block if one is being changed
+    for (auto& each : *listeners)
     {
-        localListener->GetBuffers (outLeftBuffer, outRightBuffer);
+        if (! each->ownTransform.load (std::memory_order_acquire))
+            continue;
+        std::unique_lock<std::mutex> lock (each->matrixLock, std::try_to_lock);
+        if (lock.owns_lock() && each->matrixChanged)
+        {
+            each->listener->SetListenerTransform (ComputeListenerTransformFromMatrix (each->matrix, 1.0f));
+            each->matrixChanged = false;
+        }
     }
 
-    for (size_t i = 0; i < length; ++i)
+    brtManager.ProcessAll();
+
+    if (inBuffer != outBuffer)
+        std::copy (inBuffer, inBuffer + length * 2, outBuffer);
+
+    // Every listener's mix is taken, so none builds up, and added at its gain
+    for (auto& each : *listeners)
     {
-        outBuffer[i * 2 + 0] = inBuffer[i * 2 + 0] + outLeftBuffer[i];
-        outBuffer[i * 2 + 1] = inBuffer[i * 2 + 1] + outRightBuffer[i];
+        each->listener->GetBuffers (outLeftBuffer, outRightBuffer);
+
+        const float target = each->targetGain.load (std::memory_order_relaxed);
+        float gain = each->gain;
+        if (gain == 0.0f && target == 0.0f)
+            continue;
+
+        for (size_t i = 0; i < length && i < outLeftBuffer.size(); ++i)
+        {
+            if (gain != target)
+                gain = gain < target ? std::min (target, gain + gainStep) : std::max (target, gain - gainStep);
+            outBuffer[i * 2 + 0] += gain * outLeftBuffer[i];
+            outBuffer[i * 2 + 1] += gain * outRightBuffer[i];
+        }
+        each->gain = gain;
     }
 }
 
@@ -129,10 +158,17 @@ bool BRTLibraryWrapper::createListener (const char* listenerID)
 {
     const ScopedSetup guard (*this);
     
-    if (auto newListener = brtManager.CreateListener<BRTBase::CListener> (listenerID))
+    if (brtManager.CreateListener<BRTBase::CListener> (listenerID))
     {
-        std::atomic_store_explicit (&listener, newListener, std::memory_order_release);
+        // The first listener is heard until another is made active
+        const bool first = std::atomic_load_explicit (&allListeners, std::memory_order_acquire)->empty();
         updateAllListeners();
+        if (first)
+            if (auto state = findListener (listenerID))
+            {
+                state->targetGain.store (1.0f);
+                state->gain = 1.0f;
+            }
         return true;
     }
     
@@ -141,22 +177,81 @@ bool BRTLibraryWrapper::createListener (const char* listenerID)
 
 bool BRTLibraryWrapper::setActiveListener (const char* listenerID)
 {
-    if (auto found = brtManager.GetListener (listenerID))
+    if (! findListener (listenerID))
     {
-        std::atomic_store_explicit (&listener, found, std::memory_order_release);
+        BRT_Log (2, "BRT: No listener " + std::string (listenerID) + " to make active");
+        return false;
+    }
+
+    for (auto& each : *std::atomic_load_explicit (&allListeners, std::memory_order_acquire))
+        each->targetGain.store (each->id == listenerID ? 1.0f : 0.0f, std::memory_order_relaxed);
+    return true;
+}
+
+bool BRTLibraryWrapper::setListenerGain (const char* listenerID, float gain)
+{
+    if (auto state = findListener (listenerID))
+    {
+        state->targetGain.store (std::max (0.0f, gain), std::memory_order_relaxed);
         return true;
     }
-    
-    BRT_Log (2, "BRT: No listener " + std::string (listenerID) + " to make active");
+    BRT_Log (2, "BRT: No listener " + std::string (listenerID) + " to set the gain of");
     return false;
+}
+
+bool BRTLibraryWrapper::setListenerMatrix (const char* listenerID, const float* worldToLocal)
+{
+    auto state = findListener (listenerID);
+    if (! state)
+        return false;
+
+    if (worldToLocal == nullptr)
+    {
+        // Back at the AudioListener from the next source block
+        state->ownTransform.store (false, std::memory_order_release);
+        return true;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock (state->matrixLock);
+        std::copy (worldToLocal, worldToLocal + 16, state->matrix);
+        state->matrixChanged = true;
+    }
+    state->ownTransform.store (true, std::memory_order_release);
+    return true;
+}
+
+std::shared_ptr<BRTLibraryWrapper::ListenerState> BRTLibraryWrapper::findListener (const char* listenerID) const
+{
+    if (listenerID == nullptr)
+        return nullptr;
+    for (auto& each : *std::atomic_load_explicit (&allListeners, std::memory_order_acquire))
+        if (each->id == listenerID)
+            return each;
+    return nullptr;
 }
 
 void BRTLibraryWrapper::updateAllListeners()
 {
+    auto current = std::atomic_load_explicit (&allListeners, std::memory_order_acquire);
     auto next = std::make_shared<Listeners>();
     for (const auto& id : brtManager.GetListenerIDs())
-        if (auto each = brtManager.GetListener (id))
-            next->push_back (each);
+    {
+        auto listener = brtManager.GetListener (id);
+        if (! listener)
+            continue;
+
+        auto existing = std::find_if (current->begin(), current->end(), [&] (auto& s) { return s->listener == listener; });
+        if (existing != current->end())
+        {
+            next->push_back (*existing);
+            continue;
+        }
+        auto state = std::make_shared<ListenerState>();
+        state->id = id;
+        state->listener = listener;
+        next->push_back (state);
+    }
     
     std::atomic_store_explicit (&allListeners, std::shared_ptr<const Listeners> (std::move (next)), std::memory_order_release);
 }
@@ -167,10 +262,6 @@ bool BRTLibraryWrapper::removeListener (const char* listenerID)
     
     auto success = brtManager.RemoveListener (listenerID);
     updateAllListeners();
-    
-    if (brtManager.GetListenerIDs().size() == 0)
-        std::atomic_store_explicit (&listener, std::shared_ptr<BRTBase::CListener>{}, std::memory_order_release);
-    
     return success;
 }
 
@@ -440,6 +531,21 @@ auto setEnabled = [] (auto* obj, int8_t enabled, auto enableMethod, auto disable
         (obj->*disableMethod)();
 };
 
+// Switches a model on or off. One switched back on first forgets the audio it held when it was
+// switched off, so a reverb tail from back then doesn't play.
+template <typename... Resettable, typename Model>
+void setModelEnabled (Model* model, int8_t enabled)
+{
+    if (enabled <= 0)
+    {
+        model->DisableModel();
+        return;
+    }
+    if (! model->IsModelEnabled())
+        (void) ((dynamic_cast<Resettable*> (model) ? (dynamic_cast<Resettable*> (model)->ResetProcessorBuffers(), true) : false) || ...);
+    model->EnableModel();
+}
+
 void BRTLibraryWrapper::applyListenerModelParameters (const char* modelId,
                                                       const ListenerModelParameters* p)
 {
@@ -462,9 +568,9 @@ void BRTLibraryWrapper::applyListenerModelParameters (const char* modelId,
         {
             using namespace BRTListenerModel;
             
-            setEnabled (listenerModel.get(), p->enabled,
-                        &BRTBase::CModelBase::EnableModel,
-                        &BRTBase::CModelBase::DisableModel);
+            setModelEnabled<CListenerDirectHRTFConvolutionModel,
+                            CListenerDirectBRIRConvolutionModel,
+                            CListenerAmbisonicReverberantVirtualLoudspeakersModel> (listenerModel.get(), p->enabled);
             
             listenerModel->SetGain (p->gain);
             
@@ -519,9 +625,9 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
         {
             using namespace BRTEnvironmentModel;
             
-            setEnabled (environmentModel.get(), p->enabled,
-                        &BRTBase::CModelBase::EnableModel,
-                        &BRTBase::CModelBase::DisableModel);
+            setModelEnabled<BRTEnvironmentModel::CSDNEnvironmentModel,
+                            BRTEnvironmentModel::CISMEnvironmentModel,
+                            BRTEnvironmentModel::CFreeFieldEnvironmentModel> (environmentModel.get(), p->enabled);
             
             environmentModel->SetGain (p->gain);
             
@@ -577,11 +683,6 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
             }
         }
     }
-}
-
-std::shared_ptr<BRTBase::CListener> BRTLibraryWrapper::getListener() const noexcept
-{
-    return std::atomic_load_explicit (&listener, std::memory_order_acquire);
 }
 
 std::vector<std::shared_ptr<BRTListenerModel::CListenerModelBase>> BRTLibraryWrapper::getListenerModels()

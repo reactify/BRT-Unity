@@ -17,8 +17,8 @@ namespace BRT
             BRTSystem.ResetStatics();
         }
 
-        // Keeps BRT's output on the AudioListeners, and shuts BRT down on quit. After Update, where
-        // cameras are usually switched.
+        // Keeps BRT's output on the AudioListeners and listeners at their transforms, and shuts BRT
+        // down on quit. After Update, where cameras are usually switched and objects moved.
         private class Runner : MonoBehaviour
         {
             private void LateUpdate() => BRTSystem.Tick();

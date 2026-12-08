@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <mutex>
 #include <stack>
 #include "BRTLibrary.h"
 #include "Logging.h"
@@ -62,8 +63,15 @@ public:
     //==========================================================================
     bool createListener (const char* listenerID);
     bool removeListener (const char* listenerID);
-    /** Makes a listener the one heard. Every listener is processed; only this one is output. */
+    /** Makes a listener the only one heard, fading the others out (see setListenerGain). */
     bool setActiveListener (const char* listenerID);
+    /** How loud a listener is in the output, from 0 (not heard); changes fade over a short ramp. */
+    bool setListenerGain (const char* listenerID, float gain);
+    /**
+     * Puts a listener where a Unity transform is, given its worldToLocalMatrix (column-major, as
+     * the spatializer's listener matrix), or back at the AudioListener if the matrix is null.
+     */
+    bool setListenerMatrix (const char* listenerID, const float* worldToLocal);
     
     template <typename ListenerModelType>
     bool createListenerModel (const char* listenerModelID);
@@ -163,12 +171,13 @@ public:
         applyEnvironmentModelParameters (modelId, p);
     }
     
-    /** Every listener is at Unity's AudioListener, so switching the heard one keeps the scene in place. */
+    /** Moves the listeners that are at Unity's AudioListener (all but those given a matrix). Audio thread. */
     void setListenerTransform (Common::CTransform newTransform)
     {
         if (auto all = std::atomic_load_explicit (&allListeners, std::memory_order_acquire))
             for (auto& each : *all)
-                each->SetListenerTransform (newTransform);
+                if (! each->ownTransform.load (std::memory_order_acquire))
+                    each->listener->SetListenerTransform (newTransform);
     }
     
 protected:
@@ -182,7 +191,6 @@ private:
     bool isSuspended() const noexcept;
     void applyListenerModelParameters (const char* modelId, const ListenerModelParameters* p);
     void applyEnvironmentModelParameters (const char* modelId, const EnvironmentModelParameters* p);
-    std::shared_ptr<BRTBase::CListener> getListener() const noexcept;
     std::vector<std::shared_ptr<BRTListenerModel::CListenerModelBase>> getListenerModels();
     std::vector<std::shared_ptr<BRTEnvironmentModel::CEnviromentModelBase>> getEnvironmentModels();
 
@@ -190,15 +198,29 @@ private:
     static std::shared_ptr<BRTLibraryWrapper> brtInstance;
     
     BRTBase::CBRTManager brtManager;
-    std::shared_ptr<BRTBase::CListener> listener;
-    
-    // Every listener, for the audio thread (see setListenerTransform). Replaced, never modified.
-    using Listeners = std::vector<std::shared_ptr<BRTBase::CListener>>;
+
+    // A listener as the audio thread sees it: how loud it is and where it is.
+    struct ListenerState
+    {
+        std::string id;
+        std::shared_ptr<BRTBase::CListener> listener;
+        std::atomic<float> targetGain { 0.0f };
+        float gain = 0.0f;                          // audio thread: ramps towards targetGain
+        std::atomic<bool> ownTransform { false };   // false: at the AudioListener
+        std::mutex matrixLock;                      // guards matrix and matrixChanged
+        float matrix[16] {};
+        bool matrixChanged = false;
+    };
+
+    // Every listener, for the audio thread. Replaced, never modified; states carry over.
+    using Listeners = std::vector<std::shared_ptr<ListenerState>>;
     std::shared_ptr<const Listeners> allListeners = std::make_shared<const Listeners>();
     void updateAllListeners();
+    std::shared_ptr<ListenerState> findListener (const char* listenerID) const;
     Common::CGlobalParameters globalParameters;
     
     int sampleRate, bufferSize;
+    float gainStep;   // the most a listener's gain changes per sample
     CMonoBuffer<float> outLeftBuffer;
     CMonoBuffer<float> outRightBuffer;
 };

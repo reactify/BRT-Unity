@@ -30,9 +30,20 @@ bool BRTCreateListener (const char* listenerID);
 
 UNITY_AUDIODSP_EXPORT_API
 bool BRTRemoveListener (const char* listenerID);
-/** Makes a listener the one heard, without rebuilding the graph. */
+/** Makes a listener the only one heard, fading from the others, without rebuilding the graph. */
 UNITY_AUDIODSP_EXPORT_API
 bool BRTSetActiveListener (const char* listenerID);
+
+/** Sets how loud a listener is in the output (0 for not heard), fading to it. */
+UNITY_AUDIODSP_EXPORT_API
+bool BRTSetListenerGain (const char* listenerID, float gain);
+
+/**
+ * Puts a listener where a Unity transform is, given its worldToLocalMatrix (16 floats,
+ * column-major), or back at the AudioListener if worldToLocal is null.
+ */
+UNITY_AUDIODSP_EXPORT_API
+bool BRTSetListenerMatrix (const char* listenerID, const float* worldToLocal);
 
 UNITY_AUDIODSP_EXPORT_API
 bool BRTCreateListenerModel (int type, const char* listenerModelId);

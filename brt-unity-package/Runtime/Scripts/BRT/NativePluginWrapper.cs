@@ -59,10 +59,25 @@ namespace BRT
         [DllImport(DLL_NAME)]
         public static extern bool BRTRemoveListener(string listenerId);
 
-        /// <summary>Makes a listener the one heard, without rebuilding the graph. False if it doesn't exist.</summary>
+        /// <summary>Makes a listener the only one heard, without rebuilding the graph. False if it doesn't exist.</summary>
         [DllImport(DLL_NAME)]
         [return: MarshalAs(UnmanagedType.I1)]
         public static extern bool BRTSetActiveListener(string listenerId);
+
+        /// <summary>Sets how loud a listener is in the output (0 for not heard), fading to it. False if it doesn't exist.</summary>
+        [DllImport(DLL_NAME)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool BRTSetListenerGain(string listenerId, float gain);
+
+        /// <summary>Puts a listener where a transform is, given its worldToLocalMatrix.</summary>
+        [DllImport(DLL_NAME)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool BRTSetListenerMatrix(string listenerId, ref Matrix4x4 worldToLocal);
+
+        /// <summary>Puts a listener back at the AudioListener: pass IntPtr.Zero.</summary>
+        [DllImport(DLL_NAME, EntryPoint = "BRTSetListenerMatrix")]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool BRTResetListenerMatrix(string listenerId, System.IntPtr none);
 
         [DllImport(DLL_NAME)]
         public static extern bool BRTCreateListenerModel(int type, string modelName);
