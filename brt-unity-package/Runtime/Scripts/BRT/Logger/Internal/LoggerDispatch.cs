@@ -19,9 +19,19 @@ namespace BRT.Log.Internal
         // Rooted delegate (required for AOT + GC safety)
         private static readonly LoggerInterop.LogCallback _callback = OnLog;
 
+        private static bool _clearsOnUnload;
+
         internal static void Initialize()
         {
             LoggerInterop.SetLogCallback(_callback);
+            if (_clearsOnUnload)
+                return;
+            _clearsOnUnload = true;
+
+            // Native code logs from its release callbacks, which can run after this code is unloaded,
+            // when Unity quits or reloads scripts. A callback still set then would call freed code.
+            AppDomain.CurrentDomain.DomainUnload += (_, _) => LoggerInterop.SetLogCallback(null);
+            Application.quitting += () => LoggerInterop.SetLogCallback(null);
         }
 
         // Entry point from native (ANY thread, incl. audio)
