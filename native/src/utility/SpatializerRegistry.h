@@ -4,6 +4,7 @@
 struct SpatializerState
 {
     CMonoBuffer<float> buffer;
+    CMonoBuffer<float> sendBuffer;   // buffer at the AudioSource's Reverb Zone Mix: what reaches the rooms
     Common::CTransform sourceTransform;
     Common::CTransform listenerTransform;
     bool enableDirectivity = false;

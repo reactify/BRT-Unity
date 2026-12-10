@@ -24,6 +24,8 @@ struct ListenerModelParameters
     int8_t nearFieldEffectEnabled;
     int8_t parallaxCorrectionEnabled;
     int8_t distanceAttenuationEnabled;
+    int8_t propagationDelayEnabled;   // HRTF paths: delay the direct sound by distance (the built-in free field)
+    int8_t rendersDirectSound;        // BRIR paths: the BRIR plays the direct sound, so the listener's HRTF paths don't
 };
 #pragma pack(pop)
 

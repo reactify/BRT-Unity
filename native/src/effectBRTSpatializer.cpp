@@ -29,6 +29,8 @@
 #error "_3DTI_ANGLE_CONVENTION_LISTEN is not defined!"
 #endif
 
+#include <atomic>
+
 namespace BRTSpatializer
 {
 
@@ -39,7 +41,11 @@ struct EffectData
 {
     int sourceID;
     float scaleFactor = 1.0f;
+    float sendGain = -1.0f;   // the last block's send level; negative until the first block
+    float dryGain = -1.0f;    // the last block's dry level; negative until the first block
+    std::atomic<float> rolloff { 1.0f };   // Unity's volume rolloff, from the attenuation callback
     CMonoBuffer<float> inMonoBuffer;
+    CMonoBuffer<float> sendBuffer;
 };
 
 enum Parameter
@@ -67,6 +73,10 @@ int InternalRegisterEffectDefinition (UnityAudioEffectDefinition& definition)
     //	RegisterParameter(definition, "RevDistAtt", "", 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, FloatParameter::EnableDistanceAttenuationReverb, "Enable distance attenuation for reverb processing");
         //Sample Rate and BufferSize
 	definition.flags |= UnityAudioEffectDefinitionFlags_IsSpatializer;
+
+    // Unity leaves its volume rolloff to the plugin, which applies it to the dry copy only: rooms
+    // do their own distance
+    definition.flags |= UnityAudioEffectDefinitionFlags_AppliesDistanceAttenuation;
 	return numparams;
 }
 
@@ -74,6 +84,10 @@ int InternalRegisterEffectDefinition (UnityAudioEffectDefinition& definition)
 static UNITY_AUDIODSP_RESULT UNITY_AUDIODSP_CALLBACK
 DistanceAttenuationCallback (UnityAudioEffectState* state, float distanceIn, float attenuationIn, float* attenuationOut)
 {
+    if (state->effectdata != nullptr)
+        state->GetEffectData<EffectData>()->rolloff.store (attenuationIn, std::memory_order_relaxed);
+
+    // Unity still uses the value to prioritize voices
 	*attenuationOut = attenuationIn;
 	return UNITY_AUDIODSP_OK;
 }
@@ -95,6 +109,7 @@ CreateCallback (UnityAudioEffectState* state)
     EffectData* data = new EffectData;
     data->sourceID = instanceId;
     data->inMonoBuffer.resize (state->dspbuffersize);
+    data->sendBuffer.resize (state->dspbuffersize);
 
     state->effectdata = data;
     state->spatializerdata->distanceattenuationcallback = DistanceAttenuationCallback;
@@ -185,10 +200,28 @@ ProcessCallback (UnityAudioEffectState* state, float* inbuffer, float* outbuffer
 
     for (size_t i = 0; i < length; ++i)
         data->inMonoBuffer[i] = (inbuffer[i * 2] + inbuffer[i * 2 + 1]) * 0.5f;
+
+    // The send, from the sound before Unity's rolloff: rooms do their own distance: the same sound at the source's Reverb Zone Mix (and its curve over distance),
+    // ramped over the block from the last block's level
+    const float sendGain = std::max (0.0f, state->spatializerdata->reverbzonemix);
+    const float fromGain = data->sendGain < 0.0f ? sendGain : data->sendGain;
+    const float step = (sendGain - fromGain) / (float) length;
+    for (size_t i = 0; i < length; ++i)
+        data->sendBuffer[i] = data->inMonoBuffer[i] * (fromGain + step * (float) (i + 1));
+    data->sendGain = sendGain;
+
+    // The dry copy: the direct sound, at Unity's rolloff, ramped over the block likewise
+    const float dryGain = std::max (0.0f, data->rolloff.load (std::memory_order_relaxed));
+    const float fromDry = data->dryGain < 0.0f ? dryGain : data->dryGain;
+    const float dryStep = (dryGain - fromDry) / (float) length;
+    for (size_t i = 0; i < length; ++i)
+        data->inMonoBuffer[i] *= fromDry + dryStep * (float) (i + 1);
+    data->dryGain = dryGain;
     
     SpatializerState s;
     s.sourceTransform = ComputeSourceTransformFromMatrix (state->spatializerdata->sourcematrix, data->scaleFactor);
     s.buffer = data->inMonoBuffer;
+    s.sendBuffer = data->sendBuffer;
     SpatializerRegistry::instance().set (data->sourceID, std::move (s));
     BRTLibraryWrapper::sourceBlocks.fetch_add (1, std::memory_order_relaxed);
     

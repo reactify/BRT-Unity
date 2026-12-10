@@ -368,7 +368,7 @@ namespace BRT
             Unique(listener.paths, p => p.name);
 
         private static IEnumerable<PathEnvironment> ValidEnvironments(RenderPath path) =>
-            path.UsesHRTF ? Unique(path.environments, e => e.name) : Enumerable.Empty<PathEnvironment>();
+            path.UsesHRTF ? Unique(path.environments, e => e.name).Where(e => e.type != EnvironmentType.FreeField) : Enumerable.Empty<PathEnvironment>();
 
         private static IEnumerable<T> Unique<T>(List<T> items, Func<T, string> name) where T : class
         {
@@ -422,6 +422,11 @@ namespace BRT
                     if (path.UsesHRTF && path.nearField && IsEmpty(path.nearFieldFilter))
                         Add(ProblemSeverity.Warning, $"{where} has near field on but no near-field filter, so near field is off.", l, p);
 
+                    if (path.UsesBRIR && path.enabled && !path.rendersDirectSound && !IsEmpty(path.brir) && path.brir.window.fadeInMs <= 0 &&
+                        listener.paths.Any(x => x != null && x.enabled && x.UsesHRTF))
+                        Add(ProblemSeverity.Warning, $"{where}: its BRIR's direct sound isn't faded out, and an HRTF path renders the direct sound too, " +
+                                                     "so it's heard twice. Fade it in after the direct sound, or let the BRIR render the direct sound.", l, p);
+
                     if (!path.UsesHRTF)
                     {
                         if (path.environments?.Count > 0)
@@ -436,8 +441,8 @@ namespace BRT
                                 (string.IsNullOrEmpty(environment.room) ? "none is chosen." : $"'{environment.room}' doesn't exist."),
                                 l, p, environment.name);
 
-                    if (path.environments?.Count(e => e != null && e.enabled && e.directPath) > 1)
-                        Add(ProblemSeverity.Warning, $"{where}: more than one environment renders the direct sound, so it's heard several times.", l, p);
+                    if (path.environments?.Count(e => e != null && e.enabled && e.type == EnvironmentType.SDN && e.rendersDirectSound) > 1)
+                        Add(ProblemSeverity.Warning, $"{where}: more than one SDN room renders the direct sound, so it's heard several times.", l, p);
                 }
             }
 
@@ -526,10 +531,10 @@ namespace BRT
                     else
                     {
                         var brir = path.brir;
-                        var window = brir?.window.ToNative() ?? default;
+                        var window = path.LoadedWindow.ToNative();
                         LoadResource(BRTResourceType.BRIR, brir, modelID,
                             file => NativePluginWrapper.BRTLoadBRIR(modelID, file, ref window),
-                            variant: brir != null ? WindowKey(brir.window) : "");
+                            variant: brir != null ? WindowKey(path.LoadedWindow) : "");
                     }
 
                     SendParameters(listener, path, nearFieldAvailable);

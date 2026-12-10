@@ -430,12 +430,16 @@ namespace BRT.Editor
 
         private void AddEnvironmentItems(GenericMenu menu, string prefix, int l, int p, bool editable)
         {
-            foreach (EnvironmentType type in Enum.GetValues(typeof(EnvironmentType)))
+            foreach (var type in RoomTypes)
             {
                 var t = type;
                 Item(menu, prefix + EnvironmentLabel(t), editable, () => AddEnvironment(l, p, t));
             }
         }
+
+        // The environments a path can have: simulated rooms. Older free-field environments are
+        // ignored: each HRTF path has its own free field.
+        private static readonly EnvironmentType[] RoomTypes = { EnvironmentType.SDN, EnvironmentType.ISM };
 
         private static void Item(GenericMenu menu, string label, bool enabled, GenericMenu.MenuFunction action)
         {
@@ -530,8 +534,6 @@ namespace BRT.Editor
             {
                 type = type,
                 name = UniqueName(DefaultName(type), environments.Select(e => e?.name)),
-                // Only one environment should render the direct sound
-                directPath = !environments.Any(e => e != null && e.enabled && e.directPath),
             };
             if (environment.UsesRoom)
                 environment.room = SomeRoom(c);
@@ -732,9 +734,14 @@ namespace BRT.Editor
                 ("spatialization", "Spatialization", "Place each source at its direction. Off: sources are heard from the front."),
                 ("interpolation", "Interpolation", "Interpolate between the measured directions."),
             };
-            // HRTF paths leave distance to their environments (or Unity's volume rolloff)
+            // On HRTF paths, the direct sound follows the AudioSource's volume rolloff
             if (path.UsesBRIR)
+            {
                 options.Add(("distanceAttenuation", "Distance attenuation", "Sources get quieter with distance."));
+                options.Add(("rendersDirectSound", "Direct sound", "The BRIR plays the direct sound it was measured with, so this " +
+                    "listener's HRTF paths don't: the measured room as a complete model. Off, the BRIR adds only reverb, and its " +
+                    "direct sound should be faded out below."));
+            }
             if (path.UsesHRTF)
             {
                 options.Add(("nearField", "Near field", "Correct for sources closer than the HRTF's measurement distance. Needs a near-field filter."));
@@ -742,6 +749,11 @@ namespace BRT.Editor
                 options.Add(("parallaxCorrection", "Parallax correction", "Correct the direction of sources closer than the measurement distance."));
             }
             Toggles(prop, options);
+            if (path.UsesHRTF)
+                EditorGUILayout.PropertyField(prop.FindPropertyRelative("propagationDelay"), new GUIContent("Propagation delay",
+                    "Delay the direct sound by the time it takes to travel. With simulated rooms: while the path has an SDN or ISM " +
+                    "room, whose reflections are delayed by their own travel. Moving sources then get Doppler on top of the " +
+                    "AudioSource's Doppler Level, so set one of them to 0."));
 
             // The path's files. A near-field filter is kept while near field is off, but not shown.
             EditorGUILayout.Space(10);
@@ -755,7 +767,7 @@ namespace BRT.Editor
             else
             {
                 DrawFile("BRIR", prop.FindPropertyRelative("brir"), BRTResourceType.BRIR);
-                DrawWindow(prop.FindPropertyRelative("brir"));
+                DrawWindow(prop.FindPropertyRelative("brir"), fadeIn: !path.rendersDirectSound);
             }
 
             if (path.UsesHRTF)
@@ -764,9 +776,9 @@ namespace BRT.Editor
                 SectionLabel("Environments", null);
                 int count = path.environments.Count;
                 EditorGUILayout.LabelField(" ", count == 0
-                    ? "None: sources reach this path directly. Add one to put them in a room."
-                    : $"Sources reach this path through {(count == 1 ? "the environment" : $"the {count} environments")} marked ← under it " +
-                      "in the outline. They add the room; this path renders what they produce with its HRTF.",
+                    ? "None: this path renders the direct sound only. Add a simulated room for reflections."
+                    : $"Each source's send reaches {(count == 1 ? "the environment" : $"the {count} environments")} marked ← under it " +
+                      "in the outline. They add the room's reflections; this path renders them, and the direct sound, with its HRTF.",
                     EditorStyles.wordWrappedMiniLabel);
 
                 var rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), new GUIContent(" "));
@@ -798,7 +810,7 @@ namespace BRT.Editor
 
             var type = prop.FindPropertyRelative("type");
             var before = (EnvironmentType)type.intValue;
-            var types = (EnvironmentType[])Enum.GetValues(typeof(EnvironmentType));
+            var types = RoomTypes.Contains(before) ? RoomTypes : RoomTypes.Prepend(before).ToArray();
             type.intValue = EditorGUILayout.IntPopup(new GUIContent("Type"), type.intValue,
                 types.Select(t => new GUIContent(EnvironmentLabel(t), EnvironmentTooltip(t))).ToArray(), types.Select(t => (int)t).ToArray());
             var current = (EnvironmentType)type.intValue;
@@ -818,24 +830,18 @@ namespace BRT.Editor
             EditorGUILayout.Slider(prop.FindPropertyRelative("gain"), 0f, 2f, new GUIContent("Gain"));
 
             EditorGUILayout.Space(4);
-            // Only what each BRT model implements: free field renders the direct sound with these
-            // options; SDN always delays and attenuates its sound by distance (1/distance), and ISM
-            // renders only reflections.
-            var options = new List<(string, string, string)>();
-            if (current == EnvironmentType.SDN)
-                options.Add(("directPath", "Direct sound", "Render the sound that reaches the listener directly. With several environments on a path, usually only one should."));
-            if (current != EnvironmentType.FreeField)
-                options.Add(("reverbPath", "Reflections", "Render the room's reflections."));
-            if (current == EnvironmentType.FreeField)
+            // Only what each BRT model implements. Rooms are fed by each source's send, and delay and
+            // attenuate by distance themselves (SDN by 1/distance). Only SDN can render the direct
+            // sound: ISM's switch for it is unfinished in BRT.
+            var options = new List<(string, string, string)>
             {
-                options.Add(("propagationDelay", "Propagation delay", "Delay sound by the time it takes to travel."));
-                options.Add(("distanceAttenuation", "Distance attenuation", "Sources get quieter with distance."));
-            }
+                ("reverbPath", "Reflections", "Render the room's reflections. Each source's Reverb Zone Mix sets how much of it reaches them."),
+            };
+            if (current == EnvironmentType.SDN)
+                options.Add(("rendersDirectSound", "Direct sound", "The room renders the direct sound too, by its own 1/distance and delay, so " +
+                    "this listener's HRTF paths don't: the room as a complete model. Each source's Reverb Zone Mix then sets the level " +
+                    "of all of it, and outside the room the source is silent. Off, the room adds only reflections."));
             Toggles(prop, options);
-
-            if (current == EnvironmentType.FreeField && environment.distanceAttenuation)
-                EditorGUILayout.PropertyField(prop.FindPropertyRelative("distanceAttenuationDb"), new GUIContent("Attenuation (dB)",
-                    "How much quieter a source gets each time its distance doubles. -6 dB follows the inverse square law."));
 
             if (current == EnvironmentType.SDN || current == EnvironmentType.ISM)
             {
@@ -1131,15 +1137,16 @@ namespace BRT.Editor
         }
 
         // A BRIR's fades, in milliseconds.
-        private static void DrawWindow(SerializedProperty brir)
+        private static void DrawWindow(SerializedProperty brir, bool fadeIn)
         {
             if (brir.FindPropertyRelative("asset").objectReferenceValue == null)
                 return;
 
             var window = brir.FindPropertyRelative("window");
             EditorGUI.indentLevel++;
-            FadeField("Fade in (ms)", "Removes the start of each impulse response, e.g. its direct sound when an HRTF path renders that. 0 for none.",
-                window.FindPropertyRelative("fadeInMs"), window.FindPropertyRelative("fadeInRampMs"));
+            if (fadeIn)
+                FadeField("Fade in (ms)", "Removes the start of each impulse response: its direct sound, which this listener's HRTF paths render. 0 for none.",
+                    window.FindPropertyRelative("fadeInMs"), window.FindPropertyRelative("fadeInRampMs"));
             FadeField("Fade out (ms)", "Shortens each impulse response. 0 for none.",
                 window.FindPropertyRelative("fadeOutMs"), window.FindPropertyRelative("fadeOutRampMs"));
             EditorGUI.indentLevel--;
@@ -1380,12 +1387,16 @@ namespace BRT.Editor
             var file = path.UsesHRTF ? path.hrtf : path.brir;
             if (!IsEmpty(file))
                 parts.Add(GroupName(file.Name));
+            if (path.UsesBRIR && path.rendersDirectSound)
+                parts.Add("direct sound");
+            if (path.DelaysDirectSound)
+                parts.Add("delay");
             if (!path.enabled)
                 parts.Add("off");
             return string.Join(" · ", parts);
         }
 
-        // "SDN · direct sound + reflections · Room 6 × 5 × 3 m"
+        // "SDN · reflections · Room 6 × 5 × 3 m"
         private string Describe(PathEnvironment environment)
         {
             var parts = new List<string>
@@ -1393,7 +1404,8 @@ namespace BRT.Editor
                 environment.type switch { EnvironmentType.SDN => "SDN", EnvironmentType.ISM => "ISM", _ => EnvironmentLabel(environment.type) }
             };
 
-            bool direct = environment.directPath;
+            // The direct sound comes from the path, unless an SDN room renders it
+            bool direct = environment.type == EnvironmentType.SDN && environment.rendersDirectSound;
             bool reflections = environment.reverbPath && environment.UsesRoom;
             parts.Add(direct && reflections ? "direct sound + reflections"
                 : direct ? "direct sound"
@@ -1448,8 +1460,8 @@ namespace BRT.Editor
 
         private static string EnvironmentTooltip(EnvironmentType type) => type switch
         {
-            EnvironmentType.FreeField => "Propagation delay and distance attenuation of the direct sound, without a room.",
-            EnvironmentType.SDN => "A shoebox room simulated with a scattering delay network: direct sound and reverberation.",
+            EnvironmentType.FreeField => "From an older configuration: every HRTF path now has its own free field.",
+            EnvironmentType.SDN => "A shoebox room simulated with a scattering delay network: reflections and reverberation.",
             EnvironmentType.ISM => "Early reflections of a shoebox room, simulated with image sources.",
             _ => ""
         };

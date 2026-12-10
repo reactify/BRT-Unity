@@ -45,7 +45,7 @@ A configuration (**Create > BRT > Configuration**) describes what BRT builds:
 
 - **Listeners**: all are built; you hear the **active** one.
 - **Paths**: each listener sums its paths. A path renders every source with an HRTF or a BRIR, directly or through ambisonics, and has its own files and options (near field, ITD, gain and so on).
-- **Environments**: free field, SDN or ISM, on HRTF paths only. They add a room's reflections.
+- **Environments**: SDN or ISM rooms, on HRTF paths only. They add a room's reflections, fed by each source's Reverb Zone Mix. The direct sound follows the AudioSource's volume rolloff.
 - **Rooms**: shoebox rooms with a material per surface, used by SDN and ISM environments. Rooms are centred on the scene's origin, and SDN is silent for sources and listeners outside the room.
 
 The package includes three configurations:

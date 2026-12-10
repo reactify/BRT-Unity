@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cfloat>
 #include <mutex>
+#include <set>
 #include <stack>
 #include "BRTLibrary.h"
 #include "Logging.h"
@@ -100,45 +101,78 @@ public:
                 
             // A new source starts without directivity; SpatializerSource sets it again after a
             // rebuild. An existing one keeps its own setting.
-            if (! brtManager.GetSoundSource (idString))
+            if (! brtManager.GetSoundSource (idString) || ! brtManager.GetSoundSource (sendID (idString)))
                 createSoundSource (idString.c_str(), false);
             
             autoConnectSoundSource (idString);
         };
     }
     
+    /**
+     * The BRT source carrying a Unity source's send: its sound at the AudioSource's Reverb Zone Mix,
+     * which feeds the rooms. The Unity source's own BRT source is its dry copy, which feeds the
+     * direct sound. BRT has no per-source level, so the send has to be a source of its own.
+     */
+    static std::string sendID (const std::string& soundSourceID) { return soundSourceID + "/send"; }
+
+    /**
+     * The free-field environment built into each HRTF listener model, which gives the direct sound
+     * its propagation delay. Its distance attenuation is off: Unity's rolloff sets the dry copy's
+     * level. Environment IDs from C# have no empty part, so this can't clash with one.
+     */
+    static std::string directID (const std::string& listenerModelID) { return listenerModelID + "//direct"; }
+
+    /**
+     * Connects a source's two copies by its routing (see SourceRouting).
+     *
+     * The dry copy is the direct sound. It feeds each HRTF listener model, through the model's
+     * built-in free field while its propagation delay is on, or directly. A listener with a room
+     * that renders the direct sound itself (see directRooms) gets no dry copy at all.
+     *
+     * The send feeds the rooms: SDN and ISM environments that are on (see activeRooms), and BRIR
+     * listener models. Free-field environments added by configurations aren't fed; the built-in
+     * one replaces them.
+     */
     void autoConnectSoundSource (std::string soundSourceID)
     {
         BRT_Log (0, "Attempt to reconnect sound source: " + soundSourceID);
-        
+
         const auto routing = SourceRouting::instance().get (soundSourceID);
-        
-        // A listener model with environment models gets the source through each of them (each
-        // renders its own paths, e.g. ISM early reflections and SDN); one without gets it directly.
-        // Models the source's routing leaves out don't get it at all.
+        const auto send = sendID (soundSourceID);
+        const auto directListeners = listenersWithDirectRooms();
+
         for (auto listenerModel : getListenerModels())
         {
             auto listenerModelID = listenerModel->GetModelID();
             const bool feeds = routing.feeds (listenerModelID);
-            
-            bool hasEnvironments = false;
-            
+            const bool room = isRoom (*listenerModel);
+            const bool dry = feeds && ! room && directListeners.count (listenerModel->GetListenerID()) == 0;
+            const bool delayed = delayedModels.count (listenerModelID) > 0;
+
             for (auto environmentModel : getEnvironmentModels())
             {
+                if (environmentModel->GetIDEntryPoint("listenerModelID")->GetData() != listenerModelID)
+                    continue;
+
                 auto environmentModelID = environmentModel->GetModelID();
-                
-                if (environmentModel->GetIDEntryPoint("listenerModelID")->GetData() == listenerModelID)
+
+                disconnectSoundSource (soundSourceID, environmentModelID);
+                disconnectSoundSource (send, environmentModelID);
+
+                if (environmentModelID == directID (listenerModelID))
                 {
-                    disconnectSoundSource (soundSourceID, environmentModelID);
-                    if (feeds)
+                    if (dry && delayed)
                         connectSoundSource (soundSourceID, environmentModelID);
-                    
-                    hasEnvironments = true;
                 }
+                else if (feeds && activeRooms.count (environmentModelID) > 0)
+                    connectSoundSource (send, environmentModelID);
             }
-            
+
             disconnectSoundSource (soundSourceID, listenerModelID);
-            if (feeds && ! hasEnvironments)
+            disconnectSoundSource (send, listenerModelID);
+            if (feeds && room)
+                connectSoundSource (send, listenerModelID);
+            else if (dry && ! delayed)
                 connectSoundSource (soundSourceID, listenerModelID);
         }
     }
@@ -194,6 +228,38 @@ private:
     std::vector<std::shared_ptr<BRTListenerModel::CListenerModelBase>> getListenerModels();
     std::vector<std::shared_ptr<BRTEnvironmentModel::CEnviromentModelBase>> getEnvironmentModels();
 
+    /** Whether a listener model renders a room (a BRIR), so it's fed by sends. */
+    static bool isRoom (BRTListenerModel::CListenerModelBase& model)
+    {
+        return model.GetListenerModelCharacteristics().SupportBRIR();
+    }
+
+    static bool isFreeField (BRTEnvironmentModel::CEnviromentModelBase& model)
+    {
+        return dynamic_cast<BRTEnvironmentModel::CFreeFieldEnvironmentModel*> (&model) != nullptr;
+    }
+
+    /**
+     * Rooms that render the direct sound themselves, while they're on: BRIR listener models and
+     * SDN environments, by ID. Their listeners get no dry copy.
+     */
+    std::set<std::string> directRooms;
+
+    /**
+     * SDN and ISM environments that are on, by ID: only these get sends. An SDN environment that's
+     * off passes its input straight through as direct sound, which would play the send unattenuated.
+     */
+    std::set<std::string> activeRooms;
+
+    /** HRTF listener models whose direct sound has propagation delay, through their built-in free field. */
+    std::set<std::string> delayedModels;
+
+    /** The listeners of directRooms. */
+    std::set<std::string> listenersWithDirectRooms();
+
+    /** Adds or removes an ID, and reconnects every source if that changed how they're routed. */
+    void setRouted (std::set<std::string>& set, const std::string& id, bool in);
+
     // Shared instance
     static std::shared_ptr<BRTLibraryWrapper> brtInstance;
     
@@ -232,10 +298,22 @@ inline bool BRTLibraryWrapper::createListenerModel (const char* listenerModelId)
 {
     const ScopedSetup guard (*this);
     
-    if (auto model = brtManager.CreateListenerModel<ListenerModelType> (listenerModelId))
-        return true;
-        
-    return false;
+    auto model = brtManager.CreateListenerModel<ListenerModelType> (listenerModelId);
+    if (! model)
+        return false;
+
+    if (! isRoom (*model))
+    {
+        const auto direct = directID (listenerModelId);
+        if (auto freeField = brtManager.CreateEnvironment<BRTEnvironmentModel::CFreeFieldEnvironmentModel> (direct))
+        {
+            freeField->DisableDistanceAttenuation();
+            freeField->DisablePropagationDelay();
+            model->ConnectEnvironmentModel (direct);
+        }
+    }
+
+    return true;
 }
 
 //==============================================================================

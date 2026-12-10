@@ -103,7 +103,7 @@ MonoBehaviour:
         type: 2
         enabled: 1
         gain: 1
-        directPath: 1
+        rendersDirectSound: 0
         reverbPath: 1
         propagationDelay: 1
         distanceAttenuation: 1

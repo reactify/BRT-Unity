@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
@@ -117,6 +118,15 @@ namespace BRT
         public static bool UsesBRIR(this PathModel model) => !model.UsesHRTF();
     }
 
+    /// <summary>When an HRTF path delays the direct sound by the time it takes to travel.</summary>
+    public enum PropagationDelay
+    {
+        /// <summary>While the path has a simulated room (SDN or ISM), whose reflections are delayed by their own travel.</summary>
+        WithSimulatedRooms = 0,
+        On = 1,
+        Off = 2,
+    }
+
     /// <summary>
     /// One BRT listener model of a listener, with its settings. HRTF paths can also have
     /// environment models, which turn each source into the direct sound and reflections of a room.
@@ -132,8 +142,16 @@ namespace BRT
 
         public bool spatialization = true;
         public bool interpolation = true;
-        [Tooltip("BRIR paths only. HRTF paths leave distance to their environments, or to Unity's volume rolloff.")]
+        [Tooltip("BRIR paths only. On HRTF paths, the direct sound follows the AudioSource's volume rolloff.")]
         public bool distanceAttenuation = true;
+
+        [Tooltip("HRTF paths only: delay the direct sound by the time it takes to travel. Moving sources then get Doppler " +
+                 "on top of the AudioSource's Doppler Level, so set one of them to 0.")]
+        public PropagationDelay propagationDelay = PropagationDelay.WithSimulatedRooms;
+
+        [Tooltip("BRIR paths only: the BRIR plays the direct sound it was measured with, so this listener's HRTF paths don't. " +
+                 "For using the measured room as a complete model.")]
+        public bool rendersDirectSound;
 
         [Tooltip("HRTF paths only. Needs a near-field compensation filter.")]
         public bool nearField = true;
@@ -154,11 +172,31 @@ namespace BRT
         /// <summary>Older configurations: files this path used instead of its listener's. BRTConfiguration.Upgrade moves them.</summary>
         [HideInInspector] public ListenerFiles fileOverrides = new ListenerFiles();
 
-        /// <summary>HRTF paths only. Sources reach the path through each of these; with none, directly.</summary>
+        /// <summary>HRTF paths only: the simulated rooms each source's send reaches.</summary>
         public List<PathEnvironment> environments = new List<PathEnvironment>();
 
         public bool UsesHRTF => model.UsesHRTF();
         public bool UsesBRIR => model.UsesBRIR();
+
+        /// <summary>Whether the direct sound is delayed by distance: propagationDelay, resolved.</summary>
+        public bool DelaysDirectSound => UsesHRTF && propagationDelay switch
+        {
+            PropagationDelay.On => true,
+            PropagationDelay.Off => false,
+            _ => environments?.Any(e => e != null && e.enabled && e.UsesRoom) ?? false,
+        };
+
+        /// <summary>The BRIR's fades as loaded: with no fade-in while the BRIR renders the direct sound.</summary>
+        public BRIRWindow LoadedWindow
+        {
+            get
+            {
+                var window = brir?.window ?? default;
+                if (rendersDirectSound)
+                    window.fadeInMs = window.fadeInRampMs = 0;
+                return window;
+            }
+        }
 
 
         internal ListenerModelParameters ToNative(bool nearFieldAvailable) => new ListenerModelParameters
@@ -172,13 +210,18 @@ namespace BRT
             nearFieldEffectEnabled = UsesHRTF && nearField && nearFieldAvailable,
             parallaxCorrectionEnabled = UsesHRTF && parallaxCorrection,
             distanceAttenuationEnabled = distanceAttenuation,
+            propagationDelayEnabled = DelaysDirectSound,
+            rendersDirectSound = UsesBRIR && rendersDirectSound,
         };
     }
 
     /// <summary>BRT's environment models. The values match the native plugin's.</summary>
     public enum EnvironmentType
     {
-        /// <summary>Propagation delay and distance attenuation of the direct sound (CFreeFieldEnvironmentModel).</summary>
+        /// <summary>
+        /// Older configurations only, and ignored: every HRTF path now has its own free field, with its
+        /// propagation delay set on the path.
+        /// </summary>
         FreeField = 1,
         /// <summary>Scattering delay network for a shoebox room (CSDNEnvironmentModel).</summary>
         SDN = 2,
@@ -196,16 +239,17 @@ namespace BRT
         public bool enabled = true;
         public float gain = 1f;
 
-        [Tooltip("SDN only: render the direct sound. With several environments on a path, usually only one should.")]
-        public bool directPath = true;
+        [Tooltip("SDN only: the room renders the direct sound too, so this listener's HRTF paths don't. For using the room " +
+                 "as a complete model. Off, the room adds only reflections.")]
+        public bool rendersDirectSound;
         [Tooltip("SDN and ISM only: render the reflections.")]
         public bool reverbPath = true;
-        [Tooltip("Free field only. SDN always delays sound by distance.")]
-        public bool propagationDelay = true;
-        [Tooltip("Free field only. SDN always attenuates sound by 1/distance, and ISM by its own law.")]
-        public bool distanceAttenuation = true;
-        [Tooltip("Free field only: attenuation per doubling of distance, in dB.")]
-        public float distanceAttenuationDb = -6.0206f;
+        /// <summary>Older free-field environments only (see EnvironmentType.FreeField).</summary>
+        [HideInInspector] public bool propagationDelay = true;
+        /// <summary>Older free-field environments only. SDN always attenuates sound by 1/distance, and ISM by its own law.</summary>
+        [HideInInspector] public bool distanceAttenuation = true;
+        /// <summary>Older free-field environments only.</summary>
+        [HideInInspector] public float distanceAttenuationDb = -6.0206f;
 
         [Tooltip("SDN and ISM only: the name of one of the configuration's rooms.")]
         public string room;
@@ -219,7 +263,7 @@ namespace BRT
                 type = (EnvironmentModelType)type,
                 enabled = enabled,
                 gain = gain,
-                directPathEnabled = directPath,
+                directPathEnabled = type == EnvironmentType.SDN && rendersDirectSound,
                 reverbPathEnabled = reverbPath,
                 propagationDelayEnabled = propagationDelay,
                 distanceAttenuationEnabled = distanceAttenuation,

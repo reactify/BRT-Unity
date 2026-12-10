@@ -262,7 +262,6 @@ namespace BRT
                         type = type,
                         enabled = p.enabled,
                         gain = p.gain,
-                        directPath = p.directPathEnabled,
                         reverbPath = p.reverbPathEnabled,
                         propagationDelay = p.propagationDelayEnabled,
                         distanceAttenuation = p.distanceAttenuationEnabled,

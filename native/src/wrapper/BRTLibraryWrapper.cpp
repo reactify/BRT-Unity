@@ -36,6 +36,10 @@ BRTLibraryWrapper::BRTLibraryWrapper (int sampleRate_, int bufferSize_)
     globalParameters.SetSampleRate (sampleRate);
     globalParameters.SetBufferSize (bufferSize);
 
+    // Attenuation by distance makes sources closer than 1 m louder without limit (SDN's direct
+    // path, BRIR models): stop there, as SDN's reflections do
+    globalParameters.SetMinimumAttenuationDistance (1.0f);
+
     outLeftBuffer.resize (bufferSize);
     outRightBuffer.resize (bufferSize);
 
@@ -105,12 +109,19 @@ void BRTLibraryWrapper::process (float* inBuffer, float* outBuffer,
 
     for (const auto& [id, s] : *snapshot)
     {
-        auto source = brtManager.GetSoundSource (std::to_string (id));
-        if (! source)
-            continue;
+        const auto idString = std::to_string (id);
 
-        source->SetSourceTransform (s.sourceTransform);
-        source->SetBuffer (s.buffer);
+        if (auto source = brtManager.GetSoundSource (idString))
+        {
+            source->SetSourceTransform (s.sourceTransform);
+            source->SetBuffer (s.buffer);
+        }
+
+        if (auto send = brtManager.GetSoundSource (sendID (idString)))
+        {
+            send->SetSourceTransform (s.sourceTransform);
+            send->SetBuffer (s.sendBuffer.size() == s.buffer.size() ? s.sendBuffer : s.buffer);
+        }
     }
 
     auto listeners = std::atomic_load_explicit (&allListeners, std::memory_order_acquire);
@@ -269,6 +280,9 @@ bool BRTLibraryWrapper::removeListener (const char* listenerID)
 bool BRTLibraryWrapper::removeListenerModel (const char* listenerModelID)
 {
     const ScopedSetup guard (*this);
+    directRooms.erase (listenerModelID);
+    delayedModels.erase (listenerModelID);
+    brtManager.RemoveEnvironmentModel (directID (listenerModelID));
     return brtManager.RemoveListenerModel (listenerModelID);
 }
 
@@ -295,6 +309,8 @@ bool BRTLibraryWrapper::connectListenerModel (const char* listenerModelID, const
 bool BRTLibraryWrapper::removeEnvironmentModel (const char* environmentModelID)
 {
     const ScopedSetup guard (*this);
+    directRooms.erase (environmentModelID);
+    activeRooms.erase (environmentModelID);
     return brtManager.RemoveEnvironmentModel (environmentModelID);
 }
 
@@ -348,28 +364,37 @@ bool BRTLibraryWrapper::createSoundSource (const char* soundSourceId, bool autoC
 {
     const ScopedSetup guard (*this);
     
-    if (auto soundSource = brtManager.CreateSoundSource<BRTSourceModel::CSourceDirectivityModel> (soundSourceId))
-    {
-        if (autoConnect)
-            autoConnectSoundSource (soundSourceId);
-        
-        return true;
-    }
-    
-    return false;
+    // The dry copy and the send (see sendID); either may exist already when reconnecting
+    const std::string id (soundSourceId), send = sendID (id);
+    bool created = brtManager.GetSoundSource (id) != nullptr
+                || brtManager.CreateSoundSource<BRTSourceModel::CSourceDirectivityModel> (id) != nullptr;
+    created = created && (brtManager.GetSoundSource (send) != nullptr
+                || brtManager.CreateSoundSource<BRTSourceModel::CSourceDirectivityModel> (send) != nullptr);
+
+    if (created && autoConnect)
+        autoConnectSoundSource (id);
+
+    return created;
 }
 
 bool BRTLibraryWrapper::removeSoundSource (const char* soundSourceId)
 {
     const ScopedSetup guard (*this);
     
-    for (const auto& listenerModel : getListenerModels())
-        listenerModel->DisconnectSoundSource (soundSourceId);
-    
-    for (const auto& listenerModel : getEnvironmentModels())
-        listenerModel->DisconnectSoundSource (soundSourceId);
-    
-    return brtManager.RemoveSoundSource (soundSourceId);
+    bool removed = true;
+
+    for (const auto& id : { std::string (soundSourceId), sendID (soundSourceId) })
+    {
+        for (const auto& listenerModel : getListenerModels())
+            listenerModel->DisconnectSoundSource (id);
+
+        for (const auto& environmentModel : getEnvironmentModels())
+            environmentModel->DisconnectSoundSource (id);
+
+        removed = brtManager.RemoveSoundSource (id) && removed;
+    }
+
+    return removed;
 }
 
 bool BRTLibraryWrapper::connectSoundSource (std::string soundSourceID, std::string modelID)
@@ -500,7 +525,11 @@ bool BRTLibraryWrapper::setDirectivityTF (std::string soundSourceID, const char*
         return false;
     }
     
-    return soundSource->SetDirectivity (directivityTF);
+    // The send radiates like the dry copy, so the rooms hear the same directivity
+    const bool set = soundSource->SetDirectivity (directivityTF);
+    if (auto send = brtManager.GetSoundSource (sendID (soundSourceID)))
+        return send->SetDirectivity (directivityTF) && set;
+    return set;
 }
 
 void BRTLibraryWrapper::setDirectivityEnabled (std::string soundSourceID, bool enabled)
@@ -510,6 +539,9 @@ void BRTLibraryWrapper::setDirectivityEnabled (std::string soundSourceID, bool e
     if (auto soundSource = brtManager.GetSoundSource (soundSourceID))
     {
         soundSource->SetDirectivityEnable (enabled);
+
+        if (auto send = brtManager.GetSoundSource (sendID (soundSourceID)))
+            send->SetDirectivityEnable (enabled);
         
         int index = std::stoi (soundSourceID);
         
@@ -610,8 +642,51 @@ void BRTLibraryWrapper::applyListenerModelParameters (const char* modelId,
             setEnabled (listenerModel.get(), p->distanceAttenuationEnabled,
                         &CListenerModelBase::EnableDistanceAttenuation,
                         &CListenerModelBase::DisableDistanceAttenuation);
+
+            if (isRoom (*listenerModel))
+            {
+                // A BRIR can render the direct sound too, replacing its listener's dry copy
+                setRouted (directRooms, modelId, p->enabled > 0 && p->rendersDirectSound > 0);
+            }
+            else if (auto freeField = brtManager.GetEnvironmentModel<BRTEnvironmentModel::CEnviromentModelBase> (directID (modelId)))
+            {
+                setEnabled (freeField.get(), p->propagationDelayEnabled,
+                            &BRTEnvironmentModel::CEnviromentModelBase::EnablePropagationDelay,
+                            &BRTEnvironmentModel::CEnviromentModelBase::DisablePropagationDelay);
+                setRouted (delayedModels, modelId, p->propagationDelayEnabled > 0);
+            }
         }
     }
+}
+
+std::set<std::string> BRTLibraryWrapper::listenersWithDirectRooms()
+{
+    std::set<std::string> listeners;
+
+    for (const auto& id : directRooms)
+    {
+        auto listenerModelID = id;
+        if (auto environment = brtManager.GetEnvironmentModel<BRTEnvironmentModel::CEnviromentModelBase> (id))
+            listenerModelID = environment->GetIDEntryPoint ("listenerModelID")->GetData();
+
+        if (auto model = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (listenerModelID))
+            listeners.insert (model->GetListenerID());
+    }
+
+    return listeners;
+}
+
+void BRTLibraryWrapper::setRouted (std::set<std::string>& set, const std::string& id, bool in)
+{
+    if (in == (set.count (id) > 0))
+        return;
+
+    if (in)
+        set.insert (id);
+    else
+        set.erase (id);
+
+    reconnectAllSoundSources();
 }
 
 void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
@@ -643,6 +718,11 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
                             BRTEnvironmentModel::CFreeFieldEnvironmentModel> (environmentModel.get(), p->enabled);
             
             environmentModel->SetGain (p->gain);
+
+            // An SDN room can render the direct sound too, replacing its listener's dry copy
+            const bool sdn = dynamic_cast<CSDNEnvironmentModel*> (environmentModel.get()) != nullptr;
+            setRouted (directRooms, modelId, sdn && p->enabled > 0 && p->directPathEnabled > 0);
+            setRouted (activeRooms, modelId, p->enabled > 0 && ! isFreeField (*environmentModel));
             
             setEnabled (environmentModel.get(), p->directPathEnabled,
                         &CEnviromentModelBase::EnableDirectPath,
