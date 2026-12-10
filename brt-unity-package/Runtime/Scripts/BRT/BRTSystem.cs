@@ -873,7 +873,9 @@ namespace BRT
         {
             if (!CanUsePlugin)
                 return;
-            var matrix = transform.worldToLocalMatrix;
+            // Position and rotation only: BRT reads the matrix as a rigid transform, so a scaled
+            // object's scale would move the listener
+            var matrix = Matrix4x4.TRS(transform.position, transform.rotation, Vector3.one).inverse;
             NativePluginWrapper.BRTSetListenerMatrix(listenerName, ref matrix);
         }
 
