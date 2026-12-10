@@ -1,0 +1,466 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ead9c0dd5aed840eaa70928f842b6964, type: 3}
+  m_Name: BRTSample
+  m_EditorClassIdentifier: 
+  listeners:
+  - name: Head
+    files:
+      HRTF:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      BRIR:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+    paths:
+    - name: HRTF
+      model: 0
+      enabled: 1
+      gain: 1
+      spatialization: 1
+      interpolation: 1
+      distanceAttenuation: 1
+      nearField: 1
+      itd: 1
+      parallaxCorrection: 1
+      hrtf:
+        asset: {fileID: 2600958516294668377, guid: 20931b43b807f4af88798c2d35b2d60c, type: 3}
+        matchOutputRate: 0
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 2600958516294668377, guid: ac500f833b60a4af3b24dd087aae336a, type: 3}
+        matchOutputRate: 1
+        versions:
+        - {fileID: 2600958516294668377, guid: b9a835e1fe64240d3a3e8d103d35d0e7, type: 3}
+        - {fileID: 2600958516294668377, guid: e5b3d3885a2254c70bb87a7139fe9725, type: 3}
+        oldName: 
+        oldAlternatives: []
+      brir:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+      fileOverrides:
+        HRTF:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        nearFieldFilter:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        BRIR:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+          window:
+            fadeInMs: 0
+            fadeInRampMs: 0
+            fadeOutMs: 0
+            fadeOutRampMs: 0
+      environments:
+      - name: SDN room
+        type: 2
+        enabled: 0
+        gain: 1
+        rendersDirectSound: 0
+        reverbPath: 1
+        propagationDelay: 1
+        distanceAttenuation: 1
+        distanceAttenuationDb: -6.0206
+        room: Room
+    - name: BRIR
+      model: 3
+      enabled: 0
+      gain: 1
+      spatialization: 1
+      interpolation: 1
+      distanceAttenuation: 1
+      nearField: 1
+      itd: 1
+      parallaxCorrection: 1
+      hrtf:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      brir:
+        asset: {fileID: 2600958516294668377, guid: 9ac7d30fc6d9adc4da7b24ac34b5cb7a, type: 3}
+        matchOutputRate: 0
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 11.5
+          fadeInRampMs: 1
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+      fileOverrides:
+        HRTF:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        nearFieldFilter:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        BRIR:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+          window:
+            fadeInMs: 0
+            fadeInRampMs: 0
+            fadeOutMs: 0
+            fadeOutRampMs: 0
+      environments: []
+  - name: Drone
+    files:
+      HRTF:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      BRIR:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+    paths:
+    - name: HRTF
+      model: 0
+      enabled: 1
+      gain: 1
+      spatialization: 1
+      interpolation: 1
+      distanceAttenuation: 1
+      nearField: 1
+      itd: 1
+      parallaxCorrection: 1
+      hrtf:
+        asset: {fileID: 2600958516294668377, guid: 20931b43b807f4af88798c2d35b2d60c, type: 3}
+        matchOutputRate: 0
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 2600958516294668377, guid: ac500f833b60a4af3b24dd087aae336a, type: 3}
+        matchOutputRate: 1
+        versions:
+        - {fileID: 2600958516294668377, guid: b9a835e1fe64240d3a3e8d103d35d0e7, type: 3}
+        - {fileID: 2600958516294668377, guid: e5b3d3885a2254c70bb87a7139fe9725, type: 3}
+        oldName: 
+        oldAlternatives: []
+      brir:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 0
+          fadeInRampMs: 0
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+      fileOverrides:
+        HRTF:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        nearFieldFilter:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        BRIR:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+          window:
+            fadeInMs: 0
+            fadeInRampMs: 0
+            fadeOutMs: 0
+            fadeOutRampMs: 0
+      environments:
+      - name: SDN room
+        type: 2
+        enabled: 0
+        gain: 1
+        rendersDirectSound: 0
+        reverbPath: 1
+        propagationDelay: 1
+        distanceAttenuation: 1
+        distanceAttenuationDb: -6.0206
+        room: Room
+    - name: BRIR
+      model: 3
+      enabled: 0
+      gain: 1
+      spatialization: 1
+      interpolation: 1
+      distanceAttenuation: 1
+      nearField: 1
+      itd: 1
+      parallaxCorrection: 1
+      hrtf:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      nearFieldFilter:
+        asset: {fileID: 0}
+        matchOutputRate: 1
+        versions: []
+        oldName: 
+        oldAlternatives: []
+      brir:
+        asset: {fileID: 2600958516294668377, guid: 9ac7d30fc6d9adc4da7b24ac34b5cb7a, type: 3}
+        matchOutputRate: 0
+        versions: []
+        oldName: 
+        oldAlternatives: []
+        window:
+          fadeInMs: 11.5
+          fadeInRampMs: 1
+          fadeOutMs: 0
+          fadeOutRampMs: 0
+      fileOverrides:
+        HRTF:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        nearFieldFilter:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+        BRIR:
+          asset: {fileID: 0}
+          matchOutputRate: 1
+          versions: []
+          oldName: 
+          oldAlternatives: []
+          window:
+            fadeInMs: 0
+            fadeInRampMs: 0
+            fadeOutMs: 0
+            fadeOutRampMs: 0
+      environments: []
+  activeListener: Head
+  rooms:
+  - name: Room
+    size: {x: 16, y: 16, z: 6}
+    walls:
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Plasterboard
+      absorption:
+      - 0.29
+      - 0.29
+      - 0.1
+      - 0.05
+      - 0.04
+      - 0.07
+      - 0.09
+      - 0.09
+      - 0.09
+    - material: Wood floor
+      absorption:
+      - 0.15
+      - 0.15
+      - 0.11
+      - 0.1
+      - 0.07
+      - 0.06
+      - 0.07
+      - 0.07
+      - 0.07
+    - material: Acoustic ceiling tiles
+      absorption:
+      - 0.7
+      - 0.7
+      - 0.66
+      - 0.72
+      - 0.92
+      - 0.88
+      - 0.75
+      - 0.75
+      - 0.75
+  listenerModels: []
+  listenerEnvironmentModels: []
+  environmentModel:
+    modelID: 
+    listenerModelID: 
+    parameters:
+      type: 0
+      enabled: 1
+      gain: 1
+      directPathEnabled: 1
+      reverbPathEnabled: 1
+      propagationDelayEnabled: 1
+      distanceAttenuationEnabled: 1
+      distanceAttenuationFactor: -6.0206
+      roomLength: 1
+      roomWidth: 1
+      roomHeight: 1
+      wallAbsorptionCoefficients:
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
