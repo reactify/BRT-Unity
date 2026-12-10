@@ -67,10 +67,24 @@ namespace BRT.Editor
             EditorGUILayout.EndScrollView();
         }
 
-        // Which configuration the project uses.
+        // Which configuration the project uses or, in Play mode, which one is playing.
         private void DrawConfigurationChoice()
         {
             var projectDefault = BRTSettings.DefaultConfiguration();
+            if (Application.isPlaying)
+            {
+                // Whatever loaded it, the project default, a script or this picker. A choice lasts until Play mode ends.
+                var playing = BRTSystem.ActiveConfigSource;
+                var chosen = PresetPopup(new GUIContent("Playing", "The configuration playing now. Choosing another lasts until Play mode ends; scripts can also switch with BRTSystem.SetConfig."), playing, null);
+                if (chosen != null && chosen != playing)
+                {
+                    BRTSystem.SetConfig(chosen, reset: true);
+                    GUIUtility.ExitGUI();
+                }
+                EditorGUILayout.LabelField("Project default", projectDefault != null ? projectDefault.name : "None");
+                return;
+            }
+
             var chosenDefault = PresetPopup(new GUIContent("Project default", "Used by every scene. Code can also switch with BRTSystem.SetConfig."), projectDefault, null);
             if (chosenDefault != null && chosenDefault != projectDefault)
             {
