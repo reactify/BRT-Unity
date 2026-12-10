@@ -44,7 +44,7 @@ public class SphereSpawner : MonoBehaviour
 
     public void Spawn()
     {
-        GameObject sphereEmitter = Instantiate(sphereEmitterPrefab, new Vector3(4, 0, 0), Quaternion.identity);
+        GameObject sphereEmitter = Instantiate(sphereEmitterPrefab, new Vector3(4, 0.5f, 0), Quaternion.identity);
         sphereEmitter.transform.parent = spherePivot.transform;
         var audioSource = sphereEmitter.GetComponent<AudioSource>();
         audioSource.Play();

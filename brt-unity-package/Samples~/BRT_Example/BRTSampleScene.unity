@@ -2239,6 +2239,7 @@ MonoBehaviour:
   headListener: Head
   droneListener: Drone
   brtMixer: {fileID: 24300001, guid: 02d04237d0308a14ea0c3b720849faae, type: 2}
+  directivity: {fileID: 2600958516294668377, guid: 92188707a552c4566bbf4878ac893cf6, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

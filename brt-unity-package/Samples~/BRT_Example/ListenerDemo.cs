@@ -6,7 +6,8 @@ using UnityEngine.Audio;
 /// <summary>
 /// Tries BRT's listeners and rooms while the spheres play: listens from the camera or from a drone
 /// flying around the scene, seen from just behind it, mixes the two listeners, chooses a measured
-/// (BRIR) or simulated (SDN) room and outlines it, and routes the spheres through BRT_Mixer or not.
+/// (BRIR) or simulated (SDN) room and outlines it, switches the spheres' directivity, and routes
+/// them through BRT_Mixer or not.
 /// </summary>
 public class ListenerDemo : MonoBehaviour
 {
@@ -22,6 +23,9 @@ public class ListenerDemo : MonoBehaviour
     [Tooltip("The mixer group with the BRT Manager effect, for 'Play through BRT_Mixer'.")]
     public AudioMixerGroup brtMixer;
 
+    [Tooltip("The directivity 'Directivity' gives sources without a Spatializer Source.")]
+    public SofaFile directivity;
+
     private enum RoomModel { None, BRIR, SDN }
     private static readonly string[] RoomModelNames = { "None", "BRIR", "SDN" };
 
@@ -29,6 +33,7 @@ public class ListenerDemo : MonoBehaviour
     private Transform _drone;
     private LineRenderer[] _outline;
     private bool _throughMixer;
+    private bool _directivity;
     private float _nextRouting;
 
     private void Start()
@@ -54,15 +59,15 @@ public class ListenerDemo : MonoBehaviour
 
     private void Update()
     {
-        // Circles the spheres the other way, 7 m out, facing where it's going
+        // Circles the other way, 3 m out, inside the spheres' circle, facing where it's going
         float angle = -Time.time * 2 * Mathf.PI / 15;
-        var position = new Vector3(7 * Mathf.Cos(angle), 1.5f, 7 * Mathf.Sin(angle));
+        var position = new Vector3(3 * Mathf.Cos(angle), 1.5f, 3 * Mathf.Sin(angle));
         _drone.SetPositionAndRotation(position, Quaternion.LookRotation(new Vector3(Mathf.Sin(angle), 0, -Mathf.Cos(angle))));
         // Just behind and above, inside the room with it
         _droneCamera.transform.SetPositionAndRotation(position - _drone.forward * 1.5f + Vector3.up * 0.4f,
             Quaternion.LookRotation(_drone.forward * 1.5f - Vector3.up * 0.4f));
 
-        // Spheres added since are routed too
+        // Spheres added since are routed, and given directivity, too
         if (Time.unscaledTime >= _nextRouting)
         {
             _nextRouting = Time.unscaledTime + 0.5f;
@@ -76,7 +81,24 @@ public class ListenerDemo : MonoBehaviour
     {
         foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
             if (source.spatialize)
+            {
                 source.outputAudioMixerGroup = _throughMixer ? brtMixer : null;
+                SetDirectivity(source);
+            }
+    }
+
+    // Spatializer Source does the work; a source without one is given one, with the demo's directivity
+    private void SetDirectivity(AudioSource source)
+    {
+        if (!source.TryGetComponent<SpatializerSource>(out var spatializerSource))
+        {
+            if (!_directivity || directivity == null)
+                return;
+            spatializerSource = source.gameObject.AddComponent<SpatializerSource>();
+            spatializerSource.SetDirectivity(directivity);
+        }
+        if (spatializerSource.DirectivityEnabled != _directivity)
+            spatializerSource.DirectivityEnabled = _directivity;
     }
 
     // The room of the first SDN or ISM environment that's on, or null
@@ -122,12 +144,13 @@ public class ListenerDemo : MonoBehaviour
     private static bool IsInside(Room room, Vector3 position)
     {
         var half = room.WorldSize * 0.5f;
-        return Mathf.Abs(position.x) < half.x && Mathf.Abs(position.y) < half.y && Mathf.Abs(position.z) < half.z;
+        var p = position - room.WorldCentre;
+        return Mathf.Abs(p.x) < half.x && Mathf.Abs(p.y) < half.y && Mathf.Abs(p.z) < half.z;
     }
 
     private void OnGUI()
     {
-        GUILayout.BeginArea(new Rect(Screen.width - 290, 10, 280, 420), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(Screen.width - 290, 10, 280, 450), GUI.skin.box);
 
         GUILayout.Label("Listen from");
         bool fromDrone = _droneCamera.gameObject.activeSelf;
@@ -148,7 +171,7 @@ public class ListenerDemo : MonoBehaviour
         if (SimulatedRoom() is { } room)
         {
             var size = room.WorldSize;
-            GUILayout.Label($"Outlined: {size.x:0.#} × {size.z:0.#} m, {size.y:0.#} m high, centred on the origin. " +
+            GUILayout.Label($"Outlined: {size.x:0.#} × {size.z:0.#} m, {size.y:0.#} m high, standing on the origin. " +
                             "Outside it, SDN is silent.");
             var audioListener = FindAnyObjectByType<AudioListener>();
             if (audioListener != null)
@@ -157,6 +180,13 @@ public class ListenerDemo : MonoBehaviour
         }
 
         GUILayout.Space(8);
+        bool directivityOn = GUILayout.Toggle(_directivity, " Directivity (spheres face where they're going)");
+        if (directivityOn != _directivity)
+        {
+            _directivity = directivityOn;
+            Route();
+        }
+
         bool throughMixer = GUILayout.Toggle(_throughMixer, " Play through BRT_Mixer");
         if (throughMixer != _throughMixer)
         {
@@ -219,7 +249,8 @@ public class ListenerDemo : MonoBehaviour
             return;
 
         var h = room.WorldSize * 0.5f;
-        Vector3 Corner(int i) => new Vector3((i & 1) != 0 ? h.x : -h.x, (i & 2) != 0 ? h.y : -h.y, (i & 4) != 0 ? h.z : -h.z);
+        var c = room.WorldCentre;
+        Vector3 Corner(int i) => c + new Vector3((i & 1) != 0 ? h.x : -h.x, (i & 2) != 0 ? h.y : -h.y, (i & 4) != 0 ? h.z : -h.z);
         int line = 0;
         for (int i = 0; i < 8; i++)
             for (int axis = 1; axis < 8; axis <<= 1)

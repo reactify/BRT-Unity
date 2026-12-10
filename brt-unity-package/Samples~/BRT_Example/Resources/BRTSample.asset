@@ -324,7 +324,7 @@ MonoBehaviour:
   activeListener: Head
   rooms:
   - name: Room
-    size: {x: 16, y: 16, z: 6}
+    size: {x: 10, y: 10, z: 4}
     walls:
     - material: Plasterboard
       absorption:
