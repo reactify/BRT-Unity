@@ -1,5 +1,6 @@
 
 #include "BRTLibraryWrapper.h"
+#include <type_traits>
 #include "AppUtils.h"
 #include "ResourceCache.h"
 
@@ -531,6 +532,18 @@ auto setEnabled = [] (auto* obj, int8_t enabled, auto enableMethod, auto disable
         (obj->*disableMethod)();
 };
 
+// Forgets the audio a model holds. The ambisonic BRIR model's own reset frees and reallocates its
+// convolvers, which for a long BRIR blocks the audio thread for tens of milliseconds; clearing
+// them in place is quick.
+template <typename Model>
+void forgetAudio (Model& model)
+{
+    if constexpr (std::is_same_v<Model, BRTListenerModel::CListenerAmbisonicReverberantVirtualLoudspeakersModel>)
+        model.ClearProcessorBuffers();
+    else
+        model.ResetProcessorBuffers();
+}
+
 // Switches a model on or off. One switched back on first forgets the audio it held when it was
 // switched off, so a reverb tail from back then doesn't play.
 template <typename... Resettable, typename Model>
@@ -542,7 +555,7 @@ void setModelEnabled (Model* model, int8_t enabled)
         return;
     }
     if (! model->IsModelEnabled())
-        (void) ((dynamic_cast<Resettable*> (model) ? (dynamic_cast<Resettable*> (model)->ResetProcessorBuffers(), true) : false) || ...);
+        (void) ((dynamic_cast<Resettable*> (model) ? (forgetAudio (*dynamic_cast<Resettable*> (model)), true) : false) || ...);
     model->EnableModel();
 }
 
