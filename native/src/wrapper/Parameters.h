@@ -91,6 +91,9 @@ struct EnvironmentModelParameters
     float roomLength;
     float roomWidth;
     float roomHeight;
+    float roomCentreX;
+    float roomCentreY;
+    float roomCentreZ;
 
     float wallAbsorptionCoefficients[ENVIRONMENT_MODEL_WALL_ABSORPTION_COEFFICIENT_COUNT];
 };

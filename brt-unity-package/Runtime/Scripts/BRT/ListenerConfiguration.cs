@@ -282,6 +282,10 @@ namespace BRT
                 parameters.roomLength = worldSize.x;
                 parameters.roomWidth = worldSize.y;
                 parameters.roomHeight = worldSize.z;
+                var centre = roomData.WorldCentre;
+                parameters.roomCentreX = centre.x;
+                parameters.roomCentreY = centre.y;
+                parameters.roomCentreZ = centre.z;
                 roomData.CopyAbsorption(parameters.wallAbsorptionCoefficients);
             }
 
@@ -309,11 +313,14 @@ namespace BRT
         public string name = "Room";
 
         [Tooltip("Length (front to back, along z), width (left to right, along x) and height (along y), in metres. " +
-                 "The room is centred on the scene's origin.")]
+                 "The room stands on the scene's origin: its floor is at y = 0, centred on x = 0 and z = 0.")]
         public Vector3 size = new Vector3(6f, 5f, 3f);
 
-        /// <summary>The room's extent along Unity's x, y and z axes: width, height and length. It's centred on the origin.</summary>
+        /// <summary>The room's extent along Unity's x, y and z axes: width, height and length.</summary>
         public Vector3 WorldSize => new Vector3(size.y, size.z, size.x);
+
+        /// <summary>The room's centre in the scene. It stands on the origin, its floor at y = 0.</summary>
+        public Vector3 WorldCentre => new Vector3(0f, size.z * 0.5f, 0f);
 
         /// <summary>Absorption of each wall, in the order of WallNames.</summary>
         public RoomWall[] walls = DefaultWalls();

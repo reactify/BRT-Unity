@@ -30,7 +30,10 @@ namespace BRT
         public float distanceAttenuationFactor;
         public float roomLength;
         public float roomWidth;
-        public float roomHeight; 
+        public float roomHeight;
+        public float roomCentreX;
+        public float roomCentreY;
+        public float roomCentreZ;
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 54)] 
         public float[] wallAbsorptionCoefficients;
         

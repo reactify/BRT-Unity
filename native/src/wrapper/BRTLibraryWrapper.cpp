@@ -703,7 +703,10 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
             " distanceFactor=" + std::to_string (p->distanceAttenuationFactor) +
             " room=(" + std::to_string (p->roomLength) + "," +
                          std::to_string (p->roomWidth) + "," +
-                         std::to_string (p->roomHeight) + ")";
+                         std::to_string (p->roomHeight) + ") centre=(" +
+                         std::to_string (p->roomCentreX) + "," +
+                         std::to_string (p->roomCentreY) + "," +
+                         std::to_string (p->roomCentreZ) + ")";
 
     BRT_Log (0, log);
     
@@ -745,7 +748,8 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
             if (auto room = environmentModel->GetRoom())
             {
                 BRT_Log (0, "Setting Room Dimenstions");
-                room->SetupShoeBox (p->roomLength, p->roomWidth, p->roomHeight);
+                room->SetupShoeBox (p->roomLength, p->roomWidth, p->roomHeight,
+                                    Common::CVector3 (p->roomCentreX, p->roomCentreY, p->roomCentreZ));
                 
                 for (int wallIndex = 0; wallIndex < ENVIRONMENT_MODEL_SHOEBOX_WALL_COUNT; ++wallIndex)
                 {
