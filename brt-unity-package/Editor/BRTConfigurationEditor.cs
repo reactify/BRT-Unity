@@ -419,13 +419,11 @@ namespace BRT.Editor
             menu.ShowAsContext();
         }
 
+        // An HRTF or a BRIR path, processed directly; Processing switches it to ambisonics
         private void AddPathItems(GenericMenu menu, string prefix, int l, bool editable)
         {
-            foreach (PathModel model in Enum.GetValues(typeof(PathModel)))
-            {
-                var m = model;
-                Item(menu, prefix + ModelLabel(m), editable, () => AddPath(l, m));
-            }
+            Item(menu, prefix + "HRTF", editable, () => AddPath(l, PathModel.DirectHRTF));
+            Item(menu, prefix + "BRIR", editable, () => AddPath(l, PathModel.DirectBRIR));
         }
 
         private void AddEnvironmentItems(GenericMenu menu, string prefix, int l, int p, bool editable)
