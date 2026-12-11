@@ -106,37 +106,67 @@ void BRTLibraryWrapper::process (float* inBuffer, float* outBuffer,
     }
     
     auto snapshot = SpatializerRegistry::instance().get();
+    const float blockSeconds = (float) length / (float) sampleRate;
+
+    // Sources that have gone don't keep their positions
+    for (auto it = sourcePositions.begin(); it != sourcePositions.end();)
+        it = snapshot->count (it->first) ? std::next (it) : sourcePositions.erase (it);
+
+    Common::CTransform atAudioListener;
+    bool audioListenerKnown;
+    {
+        std::lock_guard<std::mutex> lock (audioListenerLock);
+        atAudioListener = audioListener;
+        audioListenerKnown = hasAudioListener;
+    }
 
     for (const auto& [id, s] : *snapshot)
     {
         const auto idString = std::to_string (id);
 
+        Common::CTransform transform = s.sourceTransform;
+        transform.SetPosition (sourcePositions[id].next (transform.GetPosition(), blockSeconds));
+
         if (auto source = brtManager.GetSoundSource (idString))
         {
-            source->SetSourceTransform (s.sourceTransform);
+            source->SetSourceTransform (transform);
             source->SetBuffer (s.buffer);
         }
 
         if (auto send = brtManager.GetSoundSource (sendID (idString)))
         {
-            send->SetSourceTransform (s.sourceTransform);
+            send->SetSourceTransform (transform);
             send->SetBuffer (s.sendBuffer.size() == s.buffer.size() ? s.sendBuffer : s.buffer);
         }
     }
 
     auto listeners = std::atomic_load_explicit (&allListeners, std::memory_order_acquire);
 
-    // Listeners placed at their own transforms; skipped this block if one is being changed
+    // Each listener at the AudioListener or its own transform (the last one, if it's being changed),
+    // its position moved steadily like the sources'
     for (auto& each : *listeners)
     {
-        if (! each->ownTransform.load (std::memory_order_acquire))
-            continue;
-        std::unique_lock<std::mutex> lock (each->matrixLock, std::try_to_lock);
-        if (lock.owns_lock() && each->matrixChanged)
+        Common::CTransform transform = atAudioListener;
+        bool known = audioListenerKnown;
+        if (each->ownTransform.load (std::memory_order_acquire))
         {
-            each->listener->SetListenerTransform (ComputeListenerTransformFromMatrix (each->matrix, 1.0f));
-            each->matrixChanged = false;
+            std::unique_lock<std::mutex> lock (each->matrixLock, std::try_to_lock);
+            if (lock.owns_lock() && each->matrixChanged)
+            {
+                each->placed = ComputeListenerTransformFromMatrix (each->matrix, 1.0f);
+                each->hasPlaced = true;
+                each->matrixChanged = false;
+            }
+            if (each->hasPlaced)
+            {
+                transform = each->placed;
+                known = true;
+            }
         }
+        if (! known)
+            continue;   // where it is isn't known yet
+        transform.SetPosition (each->position.next (transform.GetPosition(), blockSeconds));
+        each->listener->SetListenerTransform (transform);
     }
 
     brtManager.ProcessAll();

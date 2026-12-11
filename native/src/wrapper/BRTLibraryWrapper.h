@@ -8,9 +8,11 @@
 #include <mutex>
 #include <set>
 #include <stack>
+#include <unordered_map>
 #include "BRTLibrary.h"
 #include "Logging.h"
 #include "Parameters.h"
+#include "PositionSmoother.h"
 #include "SpatializerRegistry.h"
 #include "SourceRouting.h"
 #include "IdPool.h"
@@ -205,13 +207,12 @@ public:
         applyEnvironmentModelParameters (modelId, p);
     }
     
-    /** Moves the listeners that are at Unity's AudioListener (all but those given a matrix). Audio thread. */
+    /** Where Unity's AudioListener is, for the listeners there (all but those given a matrix). Audio thread. */
     void setListenerTransform (Common::CTransform newTransform)
     {
-        if (auto all = std::atomic_load_explicit (&allListeners, std::memory_order_acquire))
-            for (auto& each : *all)
-                if (! each->ownTransform.load (std::memory_order_acquire))
-                    each->listener->SetListenerTransform (newTransform);
+        std::lock_guard<std::mutex> lock (audioListenerLock);
+        audioListener = newTransform;
+        hasAudioListener = true;
     }
     
 protected:
@@ -276,7 +277,18 @@ private:
         std::mutex matrixLock;                      // guards matrix and matrixChanged
         float matrix[16] {};
         bool matrixChanged = false;
+        Common::CTransform placed;                  // audio thread: from matrix
+        bool hasPlaced = false;
+        PositionSmoother position;                  // audio thread
     };
+
+    // Where Unity's AudioListener is, from the sources' blocks
+    std::mutex audioListenerLock;
+    Common::CTransform audioListener;
+    bool hasAudioListener = false;
+
+    // Each source's position, moved steadily between Unity's frames. Audio thread.
+    std::unordered_map<int, PositionSmoother> sourcePositions;
 
     // Every listener, for the audio thread. Replaced, never modified; states carry over.
     using Listeners = std::vector<std::shared_ptr<ListenerState>>;
