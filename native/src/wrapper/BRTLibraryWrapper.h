@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <map>
 #include <mutex>
 #include <set>
 #include <stack>
@@ -297,6 +298,15 @@ private:
     
     int sampleRate, bufferSize;
     float gainStep;   // the most a listener's gain changes per sample
+
+    /**
+     * Listener models being switched off, and how many more blocks they render first: BRT stops a
+     * model at once, which clicks, so its gain fades out (see CListenerModelBase) before it stops.
+     * The audio thread switches them off; one switched on again meanwhile is left on.
+     */
+    std::map<std::shared_ptr<BRTListenerModel::CListenerModelBase>, int> fadingOut;
+    std::mutex fadingOutLock;
+    void switchOffFadedModels() noexcept;
     CMonoBuffer<float> outLeftBuffer;
     CMonoBuffer<float> outRightBuffer;
 };

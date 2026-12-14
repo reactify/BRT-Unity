@@ -170,6 +170,7 @@ void BRTLibraryWrapper::process (float* inBuffer, float* outBuffer,
     }
 
     brtManager.ProcessAll();
+    switchOffFadedModels();
 
     if (inBuffer != outBuffer)
         std::copy (inBuffer, inBuffer + length * 2, outBuffer);
@@ -192,6 +193,24 @@ void BRTLibraryWrapper::process (float* inBuffer, float* outBuffer,
             outBuffer[i * 2 + 1] += gain * outRightBuffer[i];
         }
         each->gain = gain;
+    }
+}
+
+void BRTLibraryWrapper::switchOffFadedModels() noexcept
+{
+    std::unique_lock<std::mutex> lock (fadingOutLock, std::try_to_lock);
+    if (! lock.owns_lock())
+        return;   // the next block will
+
+    for (auto it = fadingOut.begin(); it != fadingOut.end();)
+    {
+        if (--it->second > 0)
+        {
+            ++it;
+            continue;
+        }
+        it->first->DisableModel();
+        it = fadingOut.erase (it);
     }
 }
 
@@ -312,6 +331,11 @@ bool BRTLibraryWrapper::removeListenerModel (const char* listenerModelID)
     const ScopedSetup guard (*this);
     directRooms.erase (listenerModelID);
     forgetConnections (listenerModelID);
+    {
+        std::lock_guard<std::mutex> lock (fadingOutLock);
+        if (auto model = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (listenerModelID))
+            fadingOut.erase (model);
+    }
     return brtManager.RemoveListenerModel (listenerModelID);
 }
 
@@ -654,11 +678,23 @@ void BRTLibraryWrapper::applyListenerModelParameters (const char* modelId,
         {
             using namespace BRTListenerModel;
             
-            setModelEnabled<CListenerDirectHRTFConvolutionModel,
-                            CListenerDirectBRIRConvolutionModel,
-                            CListenerAmbisonicReverberantVirtualLoudspeakersModel> (listenerModel.get(), p->enabled);
-            
-            listenerModel->SetGain (p->gain);
+            // One switched off fades out first: silent, then off after it's rendered (see fadingOut)
+            {
+                std::lock_guard<std::mutex> lock (fadingOutLock);
+                if (p->enabled > 0 || ! listenerModel->IsModelEnabled())
+                {
+                    fadingOut.erase (listenerModel);
+                    setModelEnabled<CListenerDirectHRTFConvolutionModel,
+                                    CListenerDirectBRIRConvolutionModel,
+                                    CListenerAmbisonicReverberantVirtualLoudspeakersModel> (listenerModel.get(), p->enabled);
+                }
+                else if (fadingOut.count (listenerModel) == 0)
+                {
+                    fadingOut[listenerModel] = 2;
+                }
+            }
+
+            listenerModel->SetGain (p->enabled > 0 ? p->gain : 0.0f);
             
             setEnabled (listenerModel.get(), p->spatializationEnabled,
                         &CListenerModelBase::EnableSpatialization,
