@@ -342,6 +342,10 @@ namespace BRT
             CreateGraph();
             ApplyRuntimeConfig();
 
+            // The sources playing, in the new graph. Later changes reconnect only the sources whose
+            // routing they change, in the native plugin.
+            NativePluginWrapper.BRTReconnectAllSoundSources();
+
             GraphRebuilt?.Invoke();
         }
 
@@ -555,8 +559,6 @@ namespace BRT
                 if (GetListenerTransform(listener.name) is { } transform)
                     SendTransform(listener.name, transform);
             }
-
-            NativePluginWrapper.BRTReconnectAllSoundSources();
 
             // Free loaded files no path uses any more
             NativePluginWrapper.BRTTrimResourceCache();
