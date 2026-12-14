@@ -7,7 +7,8 @@ using UnityEngine.Audio;
 /// Tries BRT's listeners and rooms while the spheres play: listens from the camera or from a drone
 /// flying around the scene, seen from just behind it, mixes the two listeners, chooses a measured
 /// (BRIR) or simulated (SDN) room and outlines it, switches the spheres' directivity, and routes
-/// them through BRT_Mixer or not.
+/// them through BRT_Mixer or not. A tone swinging past the camera, and Unity's Doppler switched on
+/// and off, show that moving sources have Unity's Doppler and their reflections follow.
 /// </summary>
 public class ListenerDemo : MonoBehaviour
 {
@@ -35,6 +36,12 @@ public class ListenerDemo : MonoBehaviour
     private bool _throughMixer;
     private bool _directivity;
     private float _nextRouting;
+    private AudioSource _tone;
+    private bool _unityDoppler = true;
+
+    // The tone swings along x, beside the camera, inside the sample's room: up to 13.5 m/s
+    private const float ToneSwing = 4.5f, ToneRate = 3f;
+    private static readonly Vector3 ToneLine = new Vector3(0, 1.2f, 1.5f);
 
     private void Start()
     {
@@ -55,6 +62,7 @@ public class ListenerDemo : MonoBehaviour
         _droneCamera.gameObject.SetActive(false);
 
         _outline = CreateOutline();
+        _tone = CreateTone();
     }
 
     private void Update()
@@ -75,6 +83,9 @@ public class ListenerDemo : MonoBehaviour
         }
 
         DrawOutline(SimulatedRoom());
+
+        if (_tone.isPlaying)
+            _tone.transform.position = ToneLine + Vector3.right * (ToneSwing * Mathf.Sin(Time.time * ToneRate));
     }
 
     private void Route()
@@ -83,6 +94,7 @@ public class ListenerDemo : MonoBehaviour
             if (source.spatialize)
             {
                 source.outputAudioMixerGroup = _throughMixer ? brtMixer : null;
+                source.dopplerLevel = _unityDoppler ? 1 : 0;
                 SetDirectivity(source);
             }
     }
@@ -150,7 +162,7 @@ public class ListenerDemo : MonoBehaviour
 
     private void OnGUI()
     {
-        GUILayout.BeginArea(new Rect(Screen.width - 290, 10, 280, 450), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(Screen.width - 290, 10, 280, 560), GUI.skin.box);
 
         GUILayout.Label("Listen from");
         bool fromDrone = _droneCamera.gameObject.activeSelf;
@@ -194,6 +206,25 @@ public class ListenerDemo : MonoBehaviour
             Route();
         }
 
+        GUILayout.Space(8);
+        GUILayout.Label("Doppler");
+        bool toneOn = GUILayout.Toggle(_tone.isPlaying, " Tone swinging past the camera");
+        if (toneOn != _tone.isPlaying)
+        {
+            _tone.gameObject.SetActive(toneOn);
+            if (toneOn)
+                _tone.Play();
+        }
+        bool unityDoppler = GUILayout.Toggle(_unityDoppler, " Unity's Doppler (the sources' Doppler Level)");
+        if (unityDoppler != _unityDoppler)
+        {
+            _unityDoppler = unityDoppler;
+            Route();
+        }
+        GUILayout.Label(_unityDoppler
+            ? "On: the tone bends in pitch as it passes, and its reflections with it."
+            : "Off: the tone keeps its pitch; its reflections shift a little, as their delay after it changes.");
+
         GUILayout.EndArea();
     }
 
@@ -218,6 +249,38 @@ public class ListenerDemo : MonoBehaviour
         float changed = GUILayout.HorizontalSlider(gain, 0, 1);
         if (!Mathf.Approximately(changed, gain))
             BRTSystem.SetListenerGain(listener, changed);
+    }
+
+    // A small sphere playing a steady tone with a few harmonics, off until it's switched on
+    private AudioSource CreateTone()
+    {
+        var tone = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        tone.name = "Tone";
+        tone.transform.localScale = Vector3.one * 0.25f;
+        tone.transform.position = ToneLine;
+        Destroy(tone.GetComponent<Collider>());
+
+        // One second holds a whole number of cycles of 330 Hz, so the clip loops without a click
+        int rate = AudioSettings.outputSampleRate;
+        var samples = new float[rate];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            float phase = 2 * Mathf.PI * 330 * i / rate;
+            samples[i] = 0.5f * (Mathf.Sin(phase) + Mathf.Sin(2 * phase) / 2 + Mathf.Sin(3 * phase) / 3) / 1.83f;
+        }
+        var clip = AudioClip.Create("Tone", samples.Length, 1, rate, false);
+        clip.SetData(samples, 0);
+
+        var source = tone.AddComponent<AudioSource>();
+        source.clip = clip;
+        source.loop = true;
+        source.volume = 0.5f;
+        source.spatialize = true;
+        source.spatialBlend = 1;
+        source.dopplerLevel = _unityDoppler ? 1 : 0;
+        source.outputAudioMixerGroup = _throughMixer ? brtMixer : null;
+        tone.SetActive(false);
+        return source;
     }
 
     // The room's 12 edges, one line each
