@@ -49,9 +49,9 @@ public static class AutoImportSample
 
                 Debug.Log("[AutoImportSample] Sample copied successfully.");
             }
-            else
+            else if (!Directory.Exists(packageSamplePath))
             {
-                Debug.Log("[AutoImportSample] Sample already exists or package sample not found.");
+                Debug.LogWarning($"[AutoImportSample] Package sample not found at {packageSamplePath}.");
             }
         }
         catch (System.Exception ex)
