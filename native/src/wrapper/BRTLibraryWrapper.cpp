@@ -311,8 +311,6 @@ bool BRTLibraryWrapper::removeListenerModel (const char* listenerModelID)
 {
     const ScopedSetup guard (*this);
     directRooms.erase (listenerModelID);
-    delayedModels.erase (listenerModelID);
-    brtManager.RemoveEnvironmentModel (directID (listenerModelID));
     return brtManager.RemoveListenerModel (listenerModelID);
 }
 
@@ -677,13 +675,6 @@ void BRTLibraryWrapper::applyListenerModelParameters (const char* modelId,
             {
                 // A BRIR can render the direct sound too, replacing its listener's dry copy
                 setRouted (directRooms, modelId, p->enabled > 0 && p->rendersDirectSound > 0);
-            }
-            else if (auto freeField = brtManager.GetEnvironmentModel<BRTEnvironmentModel::CEnviromentModelBase> (directID (modelId)))
-            {
-                setEnabled (freeField.get(), p->propagationDelayEnabled,
-                            &BRTEnvironmentModel::CEnviromentModelBase::EnablePropagationDelay,
-                            &BRTEnvironmentModel::CEnviromentModelBase::DisablePropagationDelay);
-                setRouted (delayedModels, modelId, p->propagationDelayEnabled > 0);
             }
         }
     }

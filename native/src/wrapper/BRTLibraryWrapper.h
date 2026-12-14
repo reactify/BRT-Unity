@@ -118,18 +118,11 @@ public:
     static std::string sendID (const std::string& soundSourceID) { return soundSourceID + "/send"; }
 
     /**
-     * The free-field environment built into each HRTF listener model, which gives the direct sound
-     * its propagation delay. Its distance attenuation is off: Unity's rolloff sets the dry copy's
-     * level. Environment IDs from C# have no empty part, so this can't clash with one.
-     */
-    static std::string directID (const std::string& listenerModelID) { return listenerModelID + "//direct"; }
-
-    /**
      * Connects a source's two copies by its routing (see SourceRouting).
      *
-     * The dry copy is the direct sound. It feeds each HRTF listener model, through the model's
-     * built-in free field while its propagation delay is on, or directly. A listener with a room
-     * that renders the direct sound itself (see directRooms) gets no dry copy at all.
+     * The dry copy is the direct sound. It feeds each HRTF listener model directly, with no
+     * propagation delay: Unity gives sources their Doppler. A listener with a room that renders the
+     * direct sound itself (see directRooms) gets no dry copy at all.
      *
      * The send feeds the rooms: SDN and ISM environments that are on (see activeRooms), and BRIR
      * listener models. Free-field environments added by configurations aren't fed; the built-in
@@ -149,7 +142,6 @@ public:
             const bool feeds = routing.feeds (listenerModelID);
             const bool room = isRoom (*listenerModel);
             const bool dry = feeds && ! room && directListeners.count (listenerModel->GetListenerID()) == 0;
-            const bool delayed = delayedModels.count (listenerModelID) > 0;
 
             for (auto environmentModel : getEnvironmentModels())
             {
@@ -161,12 +153,7 @@ public:
                 disconnectSoundSource (soundSourceID, environmentModelID);
                 disconnectSoundSource (send, environmentModelID);
 
-                if (environmentModelID == directID (listenerModelID))
-                {
-                    if (dry && delayed)
-                        connectSoundSource (soundSourceID, environmentModelID);
-                }
-                else if (feeds && activeRooms.count (environmentModelID) > 0)
+                if (feeds && activeRooms.count (environmentModelID) > 0)
                     connectSoundSource (send, environmentModelID);
             }
 
@@ -174,7 +161,7 @@ public:
             disconnectSoundSource (send, listenerModelID);
             if (feeds && room)
                 connectSoundSource (send, listenerModelID);
-            else if (dry && ! delayed)
+            else if (dry)
                 connectSoundSource (soundSourceID, listenerModelID);
         }
     }
@@ -252,9 +239,6 @@ private:
      */
     std::set<std::string> activeRooms;
 
-    /** HRTF listener models whose direct sound has propagation delay, through their built-in free field. */
-    std::set<std::string> delayedModels;
-
     /** The listeners of directRooms. */
     std::set<std::string> listenersWithDirectRooms();
 
@@ -310,22 +294,7 @@ inline bool BRTLibraryWrapper::createListenerModel (const char* listenerModelId)
 {
     const ScopedSetup guard (*this);
     
-    auto model = brtManager.CreateListenerModel<ListenerModelType> (listenerModelId);
-    if (! model)
-        return false;
-
-    if (! isRoom (*model))
-    {
-        const auto direct = directID (listenerModelId);
-        if (auto freeField = brtManager.CreateEnvironment<BRTEnvironmentModel::CFreeFieldEnvironmentModel> (direct))
-        {
-            freeField->DisableDistanceAttenuation();
-            freeField->DisablePropagationDelay();
-            model->ConnectEnvironmentModel (direct);
-        }
-    }
-
-    return true;
+    return brtManager.CreateListenerModel<ListenerModelType> (listenerModelId) != nullptr;
 }
 
 //==============================================================================
@@ -334,9 +303,14 @@ inline bool BRTLibraryWrapper::createEnvironmentModel (const char* environmentMo
 {
     const ScopedSetup guard (*this);
     
+    // Unity gives sources their Doppler, so the direct sound has no propagation delay, and the rest
+    // is delayed by as much as it's longer
     if (auto model = brtManager.CreateEnvironment<EnvironmentModelType> (environmentModelId))
+    {
+        model->EnableRelativePropagationDelay();
         return true;
-        
+    }
+
     return false;
 }
 

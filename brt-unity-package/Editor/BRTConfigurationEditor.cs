@@ -747,11 +747,6 @@ namespace BRT.Editor
                 options.Add(("parallaxCorrection", "Parallax correction", "Correct the direction of sources closer than the measurement distance."));
             }
             Toggles(prop, options);
-            if (path.UsesHRTF)
-                EditorGUILayout.PropertyField(prop.FindPropertyRelative("propagationDelay"), new GUIContent("Propagation delay",
-                    "Delay the direct sound by the time it takes to travel. With simulated rooms: while the path has an SDN or ISM " +
-                    "room, whose reflections are delayed by their own travel. Moving sources then get Doppler on top of the " +
-                    "AudioSource's Doppler Level, so set one of them to 0."));
 
             // The path's files. A near-field filter is kept while near field is off, but not shown.
             EditorGUILayout.Space(10);
@@ -1387,8 +1382,6 @@ namespace BRT.Editor
                 parts.Add(GroupName(file.Name));
             if (path.UsesBRIR && path.rendersDirectSound)
                 parts.Add("direct sound");
-            if (path.DelaysDirectSound)
-                parts.Add("delay");
             if (!path.enabled)
                 parts.Add("off");
             return string.Join(" · ", parts);

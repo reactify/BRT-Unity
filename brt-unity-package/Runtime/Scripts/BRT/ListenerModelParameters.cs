@@ -24,7 +24,6 @@ namespace BRT
         [MarshalAs(UnmanagedType.I1)] public bool nearFieldEffectEnabled;
         [MarshalAs(UnmanagedType.I1)] public bool parallaxCorrectionEnabled;
         [MarshalAs(UnmanagedType.I1)] public bool distanceAttenuationEnabled;
-        [MarshalAs(UnmanagedType.I1)] public bool propagationDelayEnabled;
         [MarshalAs(UnmanagedType.I1)] public bool rendersDirectSound;
         
         public static ListenerModelParameters Default()

@@ -118,15 +118,6 @@ namespace BRT
         public static bool UsesBRIR(this PathModel model) => !model.UsesHRTF();
     }
 
-    /// <summary>When an HRTF path delays the direct sound by the time it takes to travel.</summary>
-    public enum PropagationDelay
-    {
-        /// <summary>While the path has a simulated room (SDN or ISM), whose reflections are delayed by their own travel.</summary>
-        WithSimulatedRooms = 0,
-        On = 1,
-        Off = 2,
-    }
-
     /// <summary>
     /// One BRT listener model of a listener, with its settings. HRTF paths can also have
     /// environment models, which turn each source into the direct sound and reflections of a room.
@@ -144,10 +135,6 @@ namespace BRT
         public bool interpolation = true;
         [Tooltip("BRIR paths only. On HRTF paths, the direct sound follows the AudioSource's volume rolloff.")]
         public bool distanceAttenuation = true;
-
-        [Tooltip("HRTF paths only: delay the direct sound by the time it takes to travel. Moving sources then get Doppler " +
-                 "on top of the AudioSource's Doppler Level, so set one of them to 0.")]
-        public PropagationDelay propagationDelay = PropagationDelay.WithSimulatedRooms;
 
         [Tooltip("BRIR paths only: the BRIR plays the direct sound it was measured with, so this listener's HRTF paths don't. " +
                  "For using the measured room as a complete model.")]
@@ -178,14 +165,6 @@ namespace BRT
         public bool UsesHRTF => model.UsesHRTF();
         public bool UsesBRIR => model.UsesBRIR();
 
-        /// <summary>Whether the direct sound is delayed by distance: propagationDelay, resolved.</summary>
-        public bool DelaysDirectSound => UsesHRTF && propagationDelay switch
-        {
-            PropagationDelay.On => true,
-            PropagationDelay.Off => false,
-            _ => environments?.Any(e => e != null && e.enabled && e.UsesRoom) ?? false,
-        };
-
         /// <summary>The BRIR's fades as loaded: with no fade-in while the BRIR renders the direct sound.</summary>
         public BRIRWindow LoadedWindow
         {
@@ -210,7 +189,6 @@ namespace BRT
             nearFieldEffectEnabled = UsesHRTF && nearField && nearFieldAvailable,
             parallaxCorrectionEnabled = UsesHRTF && parallaxCorrection,
             distanceAttenuationEnabled = distanceAttenuation,
-            propagationDelayEnabled = DelaysDirectSound,
             rendersDirectSound = UsesBRIR && rendersDirectSound,
         };
     }
