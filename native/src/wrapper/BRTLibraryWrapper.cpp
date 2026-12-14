@@ -311,6 +311,7 @@ bool BRTLibraryWrapper::removeListenerModel (const char* listenerModelID)
 {
     const ScopedSetup guard (*this);
     directRooms.erase (listenerModelID);
+    forgetConnections (listenerModelID);
     return brtManager.RemoveListenerModel (listenerModelID);
 }
 
@@ -339,6 +340,7 @@ bool BRTLibraryWrapper::removeEnvironmentModel (const char* environmentModelID)
     const ScopedSetup guard (*this);
     directRooms.erase (environmentModelID);
     activeRooms.erase (environmentModelID);
+    forgetConnections (environmentModelID);
     return brtManager.RemoveEnvironmentModel (environmentModelID);
 }
 
@@ -419,6 +421,7 @@ bool BRTLibraryWrapper::removeSoundSource (const char* soundSourceId)
         for (const auto& environmentModel : getEnvironmentModels())
             environmentModel->DisconnectSoundSource (id);
 
+        forgetConnections (id);
         removed = brtManager.RemoveSoundSource (id) && removed;
     }
 
@@ -431,19 +434,29 @@ bool BRTLibraryWrapper::connectSoundSource (std::string soundSourceID, std::stri
     
     BRT_Log (0, "Connecting sound source " + soundSourceID + " to model " + modelID);
     
+    bool connected = false;
     if (auto environmentModel = brtManager.GetEnvironmentModel<BRTEnvironmentModel::CEnviromentModelBase> (modelID))
-        return environmentModel->ConnectSoundSource (soundSourceID);
-    
-    if (auto listenerModel = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (modelID))
-        return listenerModel->ConnectSoundSource (soundSourceID);
-    
-    BRT_Log (2, "Error connecting sound source " + soundSourceID + " to model " + modelID);
-    return false;
+        connected = environmentModel->ConnectSoundSource (soundSourceID);
+    else if (auto listenerModel = brtManager.GetListenerModel<BRTListenerModel::CListenerModelBase> (modelID))
+    {
+        connected = listenerModel->ConnectSoundSource (soundSourceID);
+
+        // BRT renders a source connected to a model that's off; switching it off again includes it
+        if (connected && ! listenerModel->IsModelEnabled())
+            listenerModel->DisableModel();
+    }
+    else
+        BRT_Log (2, "Error connecting sound source " + soundSourceID + " to model " + modelID);
+
+    if (connected)
+        connections.insert ({ soundSourceID, modelID });
+    return connected;
 }
 
 bool BRTLibraryWrapper::disconnectSoundSource (std::string soundSourceID, std::string modelID)
 {
     const ScopedSetup guard (*this);
+    connections.erase ({ soundSourceID, modelID });
     
     if (auto environmentModel = brtManager.GetEnvironmentModel<BRTEnvironmentModel::CEnviromentModelBase> (modelID))
         return environmentModel->DisconnectSoundSource (soundSourceID);

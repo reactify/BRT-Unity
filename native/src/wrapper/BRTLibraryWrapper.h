@@ -118,7 +118,8 @@ public:
     static std::string sendID (const std::string& soundSourceID) { return soundSourceID + "/send"; }
 
     /**
-     * Connects a source's two copies by its routing (see SourceRouting).
+     * Connects a source's two copies by its routing (see SourceRouting), changing only connections
+     * that differ: a source connected again starts from silence, which clicks.
      *
      * The dry copy is the direct sound. It feeds each HRTF listener model directly, with no
      * propagation delay: Unity gives sources their Doppler. A listener with a room that renders the
@@ -149,21 +150,24 @@ public:
                     continue;
 
                 auto environmentModelID = environmentModel->GetModelID();
-
-                disconnectSoundSource (soundSourceID, environmentModelID);
-                disconnectSoundSource (send, environmentModelID);
-
-                if (feeds && activeRooms.count (environmentModelID) > 0)
-                    connectSoundSource (send, environmentModelID);
+                setConnected (soundSourceID, environmentModelID, false);
+                setConnected (send, environmentModelID, feeds && activeRooms.count (environmentModelID) > 0);
             }
 
-            disconnectSoundSource (soundSourceID, listenerModelID);
-            disconnectSoundSource (send, listenerModelID);
-            if (feeds && room)
-                connectSoundSource (send, listenerModelID);
-            else if (dry)
-                connectSoundSource (soundSourceID, listenerModelID);
+            setConnected (soundSourceID, listenerModelID, dry);
+            setConnected (send, listenerModelID, feeds && room);
         }
+    }
+
+    /** Connects a source to a model or disconnects it, if it isn't already. */
+    void setConnected (const std::string& soundSourceID, const std::string& modelID, bool connected)
+    {
+        if ((connections.count ({ soundSourceID, modelID }) > 0) == connected)
+            return;
+        if (connected)
+            connectSoundSource (soundSourceID, modelID);
+        else
+            disconnectSoundSource (soundSourceID, modelID);
     }
     
     /** Sets which listener models a source feeds (see SourceRouting) and reconnects it. */
@@ -238,6 +242,16 @@ private:
      * off passes its input straight through as direct sound, which would play the send unattenuated.
      */
     std::set<std::string> activeRooms;
+
+    /** Each source and the model it's connected to, by ID, as connectSoundSource made them. */
+    std::set<std::pair<std::string, std::string>> connections;
+
+    /** Forgets the connections of a source or model that's removed. */
+    void forgetConnections (const std::string& id)
+    {
+        for (auto it = connections.begin(); it != connections.end();)
+            it = it->first == id || it->second == id ? connections.erase (it) : std::next (it);
+    }
 
     /** The listeners of directRooms. */
     std::set<std::string> listenersWithDirectRooms();
