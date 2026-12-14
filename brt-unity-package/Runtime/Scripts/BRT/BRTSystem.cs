@@ -327,6 +327,8 @@ namespace BRT
             }
 
             NativePluginWrapper.BRTClearGraph();
+            _roomsOn.Clear();
+            _roomsSilencedAt.Clear();
             _statuses.Clear();
             _loaded.Clear();
 
@@ -577,8 +579,24 @@ namespace BRT
             {
                 var environmentParameters = environment.ToNative(_activeConfig.FindRoom(environment.room));
                 environmentParameters.enabled &= rendered;
-                NativePluginWrapper.BRTSetEnvironmentModelParameters(
-                    EnvironmentID(listener.name, path.name, environment.name), ref environmentParameters);
+                string environmentID = EnvironmentID(listener.name, path.name, environment.name);
+
+                // A room switched off is faded out first, and switched off once it has (Tick): cut off, its
+                // reverberation clicks
+                if (environmentParameters.enabled)
+                {
+                    _roomsOn.Add(environmentID);
+                    _roomsSilencedAt.Remove(environmentID);
+                }
+                else if (_roomsOn.Remove(environmentID))
+                    _roomsSilencedAt[environmentID] = Time.unscaledTime;
+                if (_roomsSilencedAt.ContainsKey(environmentID))
+                {
+                    environmentParameters.enabled = true;
+                    environmentParameters.gain = 0f;
+                }
+
+                NativePluginWrapper.BRTSetEnvironmentModelParameters(environmentID, ref environmentParameters);
             }
         }
 
@@ -841,7 +859,11 @@ namespace BRT
 
         // When listeners were faded out: they're rendered until the fade ends
         private static readonly Dictionary<string, float> _silencedAt = new();
-        private const float FadeOutSeconds = 0.1f;   // the native fade is 50 ms
+        private const float FadeOutSeconds = 0.1f;   // the native fades are 50 ms, and a block for rooms
+
+        // Rooms (environments) on, and when those switched off were faded out: they're rendered until the fade ends
+        private static readonly HashSet<string> _roomsOn = new();
+        private static readonly Dictionary<string, float> _roomsSilencedAt = new();
 
         // Listeners at transforms rather than the AudioListener, by name
         private static readonly Dictionary<string, Transform> _transforms = new();
@@ -922,6 +944,19 @@ namespace BRT
                 if (_activeConfig?.FindListener(name) is { } listener && CanUsePlugin && ValidListeners(_activeConfig).Contains(listener))
                     SendParameters(listener);
             }
+
+            if (_roomsSilencedAt.Count > 0)
+            {
+                _done.Clear();
+                foreach (var (id, since) in _roomsSilencedAt)
+                    if (Time.unscaledTime - since >= FadeOutSeconds)
+                        _done.Add(id);
+                foreach (var id in _done)
+                    _roomsSilencedAt.Remove(id);
+                if (_done.Count > 0 && _activeConfig != null && CanUsePlugin)
+                    foreach (var listener in ValidListeners(_activeConfig))
+                        SendParameters(listener);
+            }
         }
 
         // An enabled AudioListener with BRT's output (see BRTListenerOutput), and when to look again
@@ -959,6 +994,8 @@ namespace BRT
             _output = null;
             _gains.Clear();
             _silencedAt.Clear();
+            _roomsOn.Clear();
+            _roomsSilencedAt.Clear();
             _transforms.Clear();
         }
 

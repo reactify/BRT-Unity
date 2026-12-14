@@ -795,7 +795,21 @@ void BRTLibraryWrapper::applyEnvironmentModelParameters (const char* modelId,
             // An SDN room can render the direct sound too, replacing its listener's dry copy
             const bool sdn = dynamic_cast<CSDNEnvironmentModel*> (environmentModel.get()) != nullptr;
             setRouted (directRooms, modelId, sdn && p->enabled > 0 && p->directPathEnabled > 0);
-            setRouted (activeRooms, modelId, p->enabled > 0 && ! isFreeField (*environmentModel));
+            {
+                // A room switched on gets its sources as they play: its processors are told to bring them in
+                // (ResetProcessorBuffers) before a block is rendered, rather than starting them with a step
+                const ScopedSetup guard (*this);
+                const bool active = p->enabled > 0 && ! isFreeField (*environmentModel);
+                const bool switchedOn = active && activeRooms.count (modelId) == 0;
+                setRouted (activeRooms, modelId, active);
+                if (switchedOn)
+                {
+                    if (auto room = dynamic_cast<CSDNEnvironmentModel*> (environmentModel.get()))
+                        room->ResetProcessorBuffers();
+                    else if (auto room = dynamic_cast<CISMEnvironmentModel*> (environmentModel.get()))
+                        room->ResetProcessorBuffers();
+                }
+            }
             
             setEnabled (environmentModel.get(), p->directPathEnabled,
                         &CEnviromentModelBase::EnableDirectPath,
