@@ -94,6 +94,8 @@ brt-unity-package/
 
 Build the native plugin using the build setup provided in the `native` directory.
 
+While developing it on macOS, configure with `-DBRT_HOT_RELOAD=ON`: Unity then gets a loader, and a rebuilt plugin is loaded into the running editor, on its own or from **BRT > Reload Native Plugin**. Restart Unity once after turning it on or off. Changes to the effects' parameters, or a new function for C#, still need a restart.
+
 After building, the local package can be added to a Unity project through Package Manager:
 
 1. Open **Window > Package Manager**.

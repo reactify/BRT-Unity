@@ -345,6 +345,16 @@ namespace BRT
             GraphRebuilt?.Invoke();
         }
 
+        /// <summary>
+        /// Builds the native graph again from the active configuration, as when the audio output changes.
+        /// For after the native plugin is reloaded (BRT > Reload Native Plugin, in a development build).
+        /// </summary>
+        public static void Rebuild()
+        {
+            if (_activeConfig != null)
+                RebuildGraph();
+        }
+
         private static void OnAudioConfigurationChanged(bool deviceWasChanged)
         {
             if (_activeConfig == null)

@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(UNITY_PLUGIN_DEV_MODE "Use timestamped external builds + symlink for Unity" OFF)
+option(BRT_HOT_RELOAD "macOS, for developing the plugin: give Unity a loader that can load newly built plugins without a restart" OFF)
 
 # Default to MODULE (macOS bundle / Windows DLL / Android SO)
 set(LIB_TYPE MODULE)
@@ -89,6 +90,7 @@ endif()
 # Sources
 file(GLOB_RECURSE PROJECT_SRC CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(FILTER PROJECT_SRC EXCLUDE REGEX ".*/host/.*")
+list(FILTER PROJECT_SRC EXCLUDE REGEX ".*/loader/.*")
 
 source_group(TREE "${CMAKE_SOURCE_DIR}/src" PREFIX "Source" FILES ${PROJECT_SRC})
 
@@ -143,7 +145,48 @@ if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         "${SOFA_LIBRARY_DIR}/lib/osx/universal/libmysofa.a"
     )
 
-    if(UNITY_PLUGIN_DEV_MODE)
+    if(BRT_HOT_RELOAD)
+
+        # Unity gets the loader (src/loader), which loads this plugin from where it's built, and loads
+        # it again whenever it's rebuilt (BRT > Reload Native Plugin, or on its own). Rebuilding the
+        # loader itself still needs Unity restarted.
+        add_library(BRTHotReloadLoader MODULE src/loader/HotReloadLoader.cpp)
+        set_target_properties(BRTHotReloadLoader PROPERTIES
+            OUTPUT_NAME AudioPluginBRTUnity
+            BUNDLE TRUE
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_IDENTIFIER "co.uk.reactify.brt-unity"
+            SUFFIX ".bundle"
+            MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/hot-reload-loader"
+        )
+        target_include_directories(BRTHotReloadLoader PRIVATE
+            ${CMAKE_SOURCE_DIR}/src/unity
+            ${CMAKE_SOURCE_DIR}/src/utility
+            ${CMAKE_SOURCE_DIR}/src/wrapper
+        )
+        target_compile_definitions(BRTHotReloadLoader PRIVATE
+            "BRT_HOT_RELOAD_CORE=\"$<TARGET_FILE:AudioPluginBRTUnity>\""
+        )
+        # Replaced rather than overwritten: Unity may have the old one loaded
+        add_custom_command(TARGET BRTHotReloadLoader POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${PLUGIN_OUTPUT_DIR}/AudioPluginBRTUnity.bundle"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "$<TARGET_BUNDLE_DIR:BRTHotReloadLoader>"
+                "${PLUGIN_OUTPUT_DIR}/AudioPluginBRTUnity.bundle"
+            COMMAND codesign --force --deep --sign - "${PLUGIN_OUTPUT_DIR}/AudioPluginBRTUnity.bundle"
+        )
+        add_dependencies(AudioPluginBRTUnity BRTHotReloadLoader)
+
+        # The plugin stays where it's built. Functions C# calls that the loader doesn't forward are reported.
+        add_custom_command(TARGET AudioPluginBRTUnity POST_BUILD
+            COMMAND ${CMAKE_COMMAND}
+                -DPLUGIN=$<TARGET_FILE:AudioPluginBRTUnity>
+                -DLOADER=$<TARGET_FILE:BRTHotReloadLoader>
+                -P ${CMAKE_SOURCE_DIR}/cmake/check_hot_reload_exports.cmake
+        )
+
+    elseif(UNITY_PLUGIN_DEV_MODE)
 
         add_custom_command(TARGET AudioPluginBRTUnity POST_BUILD
             COMMAND ${CMAKE_SOURCE_DIR}/cmake/post_build_macos.sh
