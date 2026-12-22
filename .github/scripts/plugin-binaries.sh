@@ -126,8 +126,10 @@ check() {
   fi
 
   # Every C# DllImport must resolve, or Unity throws EntryPointNotFoundException.
+  # Except BRTHotReload*: only the hot reload loader exports them, and the C# expects
+  # them to be missing from the plugin as it's shipped.
   local imports lib exported missing
-  imports=$(csharp_imports)
+  imports=$(csharp_imports | grep -v '^BRTHotReload' || true)
   for lib in "${PLUGIN_LIBRARIES[@]}"; do
     [[ -f $PLUGINS/$lib ]] || continue # already reported above
     exported=$(exports "$PLUGINS/$lib")
